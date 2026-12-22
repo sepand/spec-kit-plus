@@ -397,6 +397,22 @@ def archive_feature(state):
             os.replace(src, os.path.join(dest, name))
 
 
+def already_recorded(state, payload, ts):
+    """True if this event came before: in a worktree both its own and the main checkout's hooks may run."""
+    sid, use = payload.get("session_id"), payload.get("tool_use_id")
+    if not sid:
+        return False
+    key = "|".join((sid, str(payload.get("hook_event_name")), use or ""))
+    seen = state.setdefault("recent_events", {})
+    last = seen.pop(key, None)
+    seen[key] = ts
+    for old in list(seen)[:-50]:
+        del seen[old]
+    # Events without a tool ID (a prompt, the end of a turn) are the same one only if they come together.
+    return last is not None and (
+        bool(use) or (datetime.fromisoformat(ts) - datetime.fromisoformat(last)).total_seconds() < 3)
+
+
 def handle(payload):
     os.makedirs(OUT, exist_ok=True)
     state_path = os.path.join(OUT, "state.json")
@@ -418,6 +434,8 @@ def handle(payload):
             state = {}
         new_events = []
         first_run = not state
+        if already_recorded(state, payload, ts):
+            return
 
         def emit(etype, **kw):
             e = {"ts": ts, "type": etype}

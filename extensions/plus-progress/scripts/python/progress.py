@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True  # keep __pycache__ out of the project
 import hook as hook_module  # noqa: E402
+import launch  # noqa: E402
 
 HOOK = os.path.join(HERE, "hook.py")
 WEB = os.path.join(os.path.dirname(os.path.dirname(HERE)), "web", "index.html")
@@ -127,6 +128,32 @@ def git_ignores(path) -> bool:
         return True  # no git: nothing can be committed by accident
 
 
+def same_text(a, b) -> bool:
+    try:
+        with open(a, encoding="utf-8") as x, open(b, encoding="utf-8") as y:
+            return x.read() == y.read()
+    except (OSError, ValueError):
+        return False
+
+
+def check_main_checkout():
+    """In a worktree, say so if the main checkout's hooks are missing or too old to send us its events."""
+    common = launch.git_common_dir(ROOT)
+    if not common or not os.path.isfile(os.path.join(ROOT, ".git")) or os.path.basename(common) != ".git":
+        return
+    main_root = os.path.dirname(common)
+    try:
+        settings = read_settings(os.path.join(main_root, ".claude", "settings.local.json"))
+    except SettingsError:
+        settings = {}
+    launcher = os.path.join(main_root, ".specify", "progress", "launch.py")
+    if without_ours(settings) != settings and same_text(launcher, os.path.join(HERE, "launch.py")):
+        return
+    print("WARNING: this is a git worktree, and the Claude desktop app runs the hooks of the main checkout, "
+          "which are missing or out of date, so the dashboard may not update. Install or update plus-progress "
+          f"in {fwd(main_root)}, then run its progress.py ensure there.")
+
+
 def ensure():
     os.makedirs(HOME, exist_ok=True)
     with open(os.path.join(HOME, ".gitignore"), "w", encoding="utf-8", newline="\n") as f:
@@ -142,6 +169,7 @@ def ensure():
         print("If the dashboard does not update, start a new Claude Code session so it loads the hooks.")
         if not git_ignores(SETTINGS):
             print(f"WARNING: git does not ignore {show(SETTINGS)}. Add it to .gitignore: it holds paths from this machine.")
+    check_main_checkout()
 
 
 def uninstall():

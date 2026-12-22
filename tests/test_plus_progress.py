@@ -122,6 +122,82 @@ class RecordingTests(ProjectCase):
         self.assertTrue(os.listdir(self.path(".specify/progress/data/archive"))[0].startswith("reset-"))
 
 
+class WorktreeTests(ProjectCase):
+    """The Claude desktop app runs the main checkout's hooks for a session in a worktree."""
+
+    def setUp(self):
+        super().setUp()
+        self.main = self.root
+        self.tree = os.path.join(self.main, ".claude", "worktrees", "feature one")
+        self.git("init", "-q")
+        self.write(".gitignore", ".claude/\n.specify/progress/\n")
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "first")
+        self.git("worktree", "add", "-q", "-b", "feature", self.tree)
+        self.addCleanup(self.use, self.main)
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.main, check=True, capture_output=True)
+
+    def use(self, root):
+        self.root, self.ext = root, os.path.join(root, ".specify", "extensions", "plus-progress")
+
+    def start_both(self):
+        self.cli("start")
+        self.use(self.tree)
+        out = self.cli("start")
+        self.use(self.main)
+        return out
+
+    def test_the_main_checkouts_hook_records_in_the_worktree_the_session_is_in(self):
+        self.start_both()
+        nested = os.path.join(self.tree, "vendor", "lib")
+        os.makedirs(os.path.join(nested, ".git"))
+        before = self.status()
+        self.use(self.tree)
+        self.write("specs/001-demo/tasks.md", TASKS.replace("[ ] T002", "[X] T002"))
+        self.use(self.main)
+        self.hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "pytest"},
+                   "tool_response": {"stdout": "5 passed in 0.1s"}, "cwd": nested})
+        self.assertEqual(self.status(), before)
+        self.use(self.tree)
+        self.assertEqual([t["id"] for t in self.status()["tasks"] if t["done"]], ["T001", "T002"])
+        self.assertEqual(self.status()["commands"]["test"]["status"], "pass")
+
+    def test_events_from_elsewhere_stay_in_the_hooks_own_project(self):
+        self.start_both()
+        other = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+        shutil.copytree(os.path.join(self.main, ".specify"), os.path.join(other, ".specify"))
+        for cwd in (self.main, other, os.path.join(self.main, "gone"), None):
+            with self.subTest(cwd=cwd):
+                self.hook({"hook_event_name": "Stop", "session_id": str(cwd), "cwd": cwd})
+                self.assertEqual(self.status()["last_event"]["event"], "Stop")
+                self.assertIn(str(cwd), json.loads(self.read(".specify/progress/data/state.json"))["session_ids"])
+
+    def test_an_event_that_reaches_both_hooks_counts_once(self):
+        self.start_both()
+        events = [{"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_use_id": "a", "session_id": "s",
+                   "tool_input": {"command": "pytest"}, "tool_response": "5 passed in 0.1s", "cwd": self.tree},
+                  {"hook_event_name": "Stop", "session_id": "s", "cwd": self.tree}]
+        for event in events:
+            for root in (self.main, self.tree):
+                self.use(root)
+                self.hook(event)
+        d = self.status()
+        self.assertEqual(d["tool_counts"], {"Bash": 1})
+        self.assertEqual(sum(e["type"] == "stop" for e in d["events"]), 1)
+
+    def test_start_in_a_worktree_says_when_the_main_checkout_is_not_ready(self):
+        self.use(self.tree)
+        self.assertIn("main checkout", self.cli("start"))
+        self.use(self.main)
+        self.assertNotIn("main checkout", self.start_both())
+        self.write(".specify/progress/launch.py", "# an older launcher")
+        self.use(self.tree)
+        self.assertIn("main checkout", self.cli("start"))
+
+
 class LifecycleTests(ProjectCase):
     def test_does_nothing_when_disabled(self):
         self.cli("start")

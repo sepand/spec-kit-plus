@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: "plus-progress"
   name: "Spec Kit Plus: Progress"
-  version: "1.0.0"
+  version: "1.0.1"
   description: "Live local dashboard for /speckit-implement: tasks done, pace and ETA, test and build results, failures and files changed."
   author: "sepand"
   license: "MIT"

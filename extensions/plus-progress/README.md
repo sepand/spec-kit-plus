@@ -28,6 +28,12 @@ If you move the project folder or Python, run `/speckit-plus-progress-manage ens
 The hooks are written by this extension and not through Spec Kit's `events` setting, because `events` cannot
 report failed commands (checked in Spec Kit 1.5.1).
 
+### Git worktrees
+
+Each worktree has its own dashboard and history. The Claude desktop app runs the main checkout's hooks for a
+session in a worktree, so install this extension in the main checkout too, and run `ensure` there after each
+update. If something is missing there, `start` in the worktree says so.
+
 ## Remove
 
 1. `/speckit-plus-progress-manage uninstall`
