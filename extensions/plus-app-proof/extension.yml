@@ -1,0 +1,33 @@
+schema_version: "1.0"
+
+extension:
+  id: "plus-app-proof"
+  name: "Spec Kit Plus: App Proof"
+  version: "1.0.0"
+  description: "Uses the real app the way a person would after implement, and saves evidence for each user story."
+  author: "sepand"
+  license: "MIT"
+  category: "process"
+  effect: "read-write"
+
+requires:
+  # Tested on 1.5.1 only.
+  speckit_version: ">=1.5.1"
+
+provides:
+  commands:
+    - name: "speckit.plus-app-proof.run"
+      file: "commands/run.md"
+      description: "Use the real app like a person would and save evidence for each user story"
+
+hooks:
+  after_implement:
+    command: "speckit.plus-app-proof.run"
+    optional: false
+    priority: 30
+    description: "Prove the finished user stories in the running app"
+
+tags:
+  - "verification"
+  - "evidence"
+  - "implement"

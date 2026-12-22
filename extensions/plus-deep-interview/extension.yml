@@ -1,0 +1,34 @@
+schema_version: "1.0"
+
+extension:
+  id: "plus-deep-interview"
+  name: "Spec Kit Plus: Deep Interview"
+  version: "1.0.0"
+  description: "Asks questions until every decision in the spec is settled, then saves the answers, a glossary and key decisions."
+  author: "sepand"
+  license: "MIT"
+  category: "process"
+  effect: "read-write"
+
+requires:
+  # Tested on 1.5.1 only.
+  speckit_version: ">=1.5.1"
+
+provides:
+  commands:
+    - name: "speckit.plus-deep-interview.run"
+      file: "commands/run.md"
+      description: "Settle every open decision in the spec by asking questions in rounds"
+
+hooks:
+  after_specify:
+    command: "speckit.plus-deep-interview.run"
+    optional: true
+    priority: 30
+    prompt: "Settle every open decision before planning?"
+    description: "Ask until nothing is assumed, and save the answers in the spec"
+
+tags:
+  - "specification"
+  - "requirements"
+  - "interview"

@@ -1,0 +1,35 @@
+schema_version: "1.0"
+
+extension:
+  id: "plus-design-options"
+  name: "Spec Kit Plus: Design Options"
+  version: "1.0.0"
+  description: "Compares two different designs before tasks are written, tries out the uncertain part, and checks official documentation."
+  author: "sepand"
+  license: "MIT"
+  category: "process"
+  effect: "read-write"
+
+requires:
+  # Tested on 1.5.1 only.
+  speckit_version: ">=1.5.1"
+
+provides:
+  commands:
+    - name: "speckit.plus-design-options.run"
+      file: "commands/run.md"
+      description: "Compare two designs, try out the uncertain part and check official docs before tasks are written"
+
+hooks:
+  after_plan:
+    command: "speckit.plus-design-options.run"
+    optional: true
+    priority: 30
+    prompt: "Compare two designs before writing tasks?"
+    description: "Compare two designs before the plan is turned into tasks"
+
+tags:
+  - "design"
+  - "architecture"
+  - "prototype"
+  - "plan"

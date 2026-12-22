@@ -1,0 +1,58 @@
+schema_version: "1.0"
+
+extension:
+  id: "plus-quality-bar"
+  name: "Spec Kit Plus: Quality Bar"
+  version: "1.0.0"
+  description: "Stops an implement run from quietly lowering quality: silenced checkers, skipped or deleted tests, stubs, failing project checks. Turns repeated mistakes into checks."
+  author: "sepand"
+  license: "MIT"
+  category: "process"
+  effect: "read-write"
+
+requires:
+  # Tested on 1.5.1 only.
+  speckit_version: ">=1.5.1"
+  tools:
+    - name: "python"
+      required: true
+    - name: "git"
+      required: true
+
+provides:
+  commands:
+    - name: "speckit.plus-quality-bar.start"
+      file: "commands/start.md"
+      description: "Start watching an implement run for new quality problems"
+    - name: "speckit.plus-quality-bar.check"
+      file: "commands/check.md"
+      description: "Check the change against the quality bar and fix what is new"
+    - name: "speckit.plus-quality-bar.setup"
+      file: "commands/setup.md"
+      description: "Choose the project's own checks and limits in four questions"
+    - name: "speckit.plus-quality-bar.learn"
+      file: "commands/learn.md"
+      description: "Turn a mistake that keeps coming back into a check that catches it"
+
+hooks:
+  before_implement:
+    command: "speckit.plus-quality-bar.start"
+    optional: false
+    priority: 2
+    description: "Remember the current state so that only new problems count"
+  after_implement:
+    command: "speckit.plus-quality-bar.check"
+    optional: false
+    priority: 2
+    description: "Check the finished change against the quality bar"
+
+# The dispatcher runs the `scripts` entry of the check command, not its instructions.
+events:
+  stop:
+    command: "speckit.plus-quality-bar.check"
+    timeout: 180
+
+tags:
+  - "quality"
+  - "guardrails"
+  - "implement"

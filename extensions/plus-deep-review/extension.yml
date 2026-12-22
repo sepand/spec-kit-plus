@@ -1,0 +1,33 @@
+schema_version: "1.0"
+
+extension:
+  id: "plus-deep-review"
+  name: "Spec Kit Plus: Deep Review"
+  version: "1.0.0"
+  description: "Four independent reviews after converge: standards, spec, security and side effects. Reports only findings that were proven."
+  author: "sepand"
+  license: "MIT"
+  category: "code"
+  effect: "read-write"
+
+requires:
+  # Tested on 1.5.1 only.
+  speckit_version: ">=1.5.1"
+
+provides:
+  commands:
+    - name: "speckit.plus-deep-review.run"
+      file: "commands/run.md"
+      description: "Review the finished feature for standards, spec, security and side effects, and report only proven findings"
+
+hooks:
+  after_converge:
+    command: "speckit.plus-deep-review.run"
+    optional: false
+    priority: 30
+    description: "Review the feature once converge finds nothing left to build"
+
+tags:
+  - "review"
+  - "security"
+  - "quality"
