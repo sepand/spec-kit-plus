@@ -37,9 +37,12 @@ If you skip step 1, the leftover hooks do nothing.
 
 ## Switch from the loose-file version
 
+Keep this order: the old hooks must be replaced before their script is deleted. Leave
+`.specify/progress/data/` alone, because it is your history.
+
 1. Install this extension.
 2. In `.specify/extensions.yml`, delete the two entries that say `extension: progress`.
-3. Delete `.claude/skills/speckit-progress/`, and `hook.py`, `progress.py` and `README.md` in `.specify/progress/`.
-   Keep `.specify/progress/data/`: it is your history.
-4. Run `/speckit-plus-progress-start`. It replaces the old hooks in `.claude/settings.json`.
-5. Start a new Claude Code session.
+3. Run `/speckit-plus-progress-start`. It replaces the old hooks in `.claude/settings.json`.
+4. Start a new Claude Code session.
+5. Delete `.claude/skills/speckit-progress/`, and `hook.py`, `progress.py` and `README.md` in `.specify/progress/`.
+6. If git tracks the page, stop tracking it: `git rm --cached .specify/progress/index.html`.
