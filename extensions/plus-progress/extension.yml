@@ -1,0 +1,48 @@
+schema_version: "1.0"
+
+extension:
+  id: "plus-progress"
+  name: "Spec Kit Plus: Progress"
+  version: "1.0.0"
+  description: "Live local dashboard for /speckit-implement: tasks done, pace and ETA, test and build results, failures and files changed."
+  author: "sepand"
+  license: "MIT"
+  category: "visibility"
+  effect: "read-write"
+
+requires:
+  # Tested on 1.5.1 only.
+  speckit_version: ">=1.5.1"
+  tools:
+    - name: "python"
+      required: true
+
+provides:
+  commands:
+    - name: "speckit.plus-progress.start"
+      file: "commands/start.md"
+      description: "Start the live progress dashboard for an implement run"
+    - name: "speckit.plus-progress.status"
+      file: "commands/status.md"
+      description: "Show implementation progress: tasks done, current phase, test results"
+    - name: "speckit.plus-progress.manage"
+      file: "commands/manage.md"
+      description: "Manage the progress dashboard: link, reset, serve, ensure or uninstall"
+
+hooks:
+  before_implement:
+    command: "speckit.plus-progress.start"
+    optional: false
+    priority: 1
+    description: "Start the live progress dashboard and print its link"
+  after_implement:
+    command: "speckit.plus-progress.status"
+    optional: true
+    prompt: "Show the final progress summary?"
+    description: "Show tasks done, failing checks and the dashboard link"
+
+tags:
+  - "progress"
+  - "dashboard"
+  - "monitoring"
+  - "implement"

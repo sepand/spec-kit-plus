@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>speckit-implement · live progress</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f6f6f4; --surface-1: #ffffff; --surface-2: #f0f0ee; --border: #e2e2de;
+    --text-primary: #191919; --text-secondary: #666666; --text-tertiary: #8a8a8a;
+    --series-1: #257de0; --series-1-soft: #257de022; --ref: #b5b5b0;
+    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --bg: #111111; --surface-1: #191919; --surface-2: #222222; --border: #2e2e2e;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --text-tertiary: #767676;
+      --series-1: #338ced; --series-1-soft: #338ced2e; --ref: #4a4a4a;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #111111; --surface-1: #191919; --surface-2: #222222; --border: #2e2e2e;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --text-tertiary: #767676;
+    --series-1: #338ced; --series-1-soft: #338ced2e; --ref: #4a4a4a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text-primary);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--surface-1);
+           border-bottom: 1px solid var(--border); padding: 12px 24px;
+           display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .sub { color: var(--text-secondary); font-size: 12px; }
+  .spacer { flex: 1; }
+  .state { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+           font-weight: 600; font-size: 13px; border: 1px solid var(--border); background: var(--surface-2); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .pulse { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  button, select, input { font: inherit; color: inherit; background: var(--surface-1);
+           border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+  button { cursor: pointer; }
+  main { padding: 20px 24px 60px; display: grid; gap: 16px; max-width: 1500px; margin: 0 auto; }
+  .banner { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-1); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .tile .k { font-size: 12px; color: var(--text-secondary); }
+  .tile .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .s { font-size: 12px; color: var(--text-tertiary); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  @media (max-width: 1000px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  section.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  section.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary);
+                    margin: 0 0 10px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  section.card h2 .count { color: var(--text-tertiary); font-weight: 500; text-transform: none; letter-spacing: 0; }
+  .bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--series-1); border-radius: 4px; }
+  .bigbar { height: 14px; border-radius: 7px; }
+  .bigbar > i { border-radius: 7px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--text-secondary); font-weight: 500; font-size: 12px;
+       border-bottom: 1px solid var(--border); padding: 6px 8px; position: sticky; top: 0; background: var(--surface-1); }
+  td { border-bottom: 1px solid var(--border); padding: 6px 8px; vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .muted { color: var(--text-secondary); }
+  .faint { color: var(--text-tertiary); }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--border);
+         color: var(--text-secondary); margin-right: 4px; white-space: nowrap; }
+  .tid { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list li { padding: 7px 0; border-bottom: 1px solid var(--border); display: flex; gap: 10px; align-items: baseline; }
+  .list li:last-child { border-bottom: 0; }
+  .list .grow { flex: 1; min-width: 0; }
+  .clip { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .scroll { max-height: 360px; overflow: auto; }
+  .scroll-lg { max-height: 640px; overflow: auto; }
+  .st { display: inline-flex; gap: 5px; align-items: center; font-weight: 600; white-space: nowrap; }
+  .health { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+  .hcard { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--surface-2); }
+  .hcard .t { font-size: 12px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+  pre { white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 11.5px;
+        background: var(--surface-2); padding: 8px; border-radius: 6px; margin: 6px 0 0; max-height: 180px; overflow: auto; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .filters input[type=search] { min-width: 240px; flex: 1; }
+  .chart-wrap { position: relative; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+         border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 4px 14px #0002; display: none; white-space: nowrap; }
+  svg text { fill: var(--text-secondary); font-size: 11px; }
+  details summary { cursor: pointer; color: var(--text-secondary); }
+  .done-row td { color: var(--text-secondary); }
+  .ev-task_done { color: var(--good); }
+  .k-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>speckit-implement · live progress</h1>
+    <div class="sub" id="feature">Waiting for data…</div>
+  </div>
+  <span class="state" id="state"><span class="dot" style="background:var(--text-tertiary)"></span>No data</span>
+  <div class="spacer"></div>
+  <span class="sub" id="updated">—</span>
+  <label class="sub"><input type="checkbox" id="auto" checked> auto-refresh</label>
+  <button id="theme" title="Toggle light/dark">◐</button>
+</header>
+
+<main>
+  <div id="banners"></div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <section class="card">
+    <h2>Overall <span class="count" id="overallText"></span></h2>
+    <div class="bar bigbar"><i id="overallBar" style="width:0"></i></div>
+    <div style="display:flex;gap:16px;margin-top:8px;flex-wrap:wrap" class="muted" id="overallSub"></div>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Now</h2>
+      <div id="now"></div>
+    </section>
+    <section class="card">
+      <h2>Up next <span class="count" id="nextCount"></span></h2>
+      <ul class="list" id="next"></ul>
+      <div id="parallel" style="margin-top:10px"></div>
+    </section>
+  </div>
+
+  <div class="grid3">
+    <section class="card">
+      <h2>Burn-up · tasks completed over time</h2>
+      <div class="chart-wrap" id="chartWrap">
+        <svg id="chart" width="100%" height="230" role="img" aria-label="Cumulative tasks completed over time"></svg>
+        <div class="tip" id="tip"></div>
+      </div>
+      <div class="faint" style="font-size:12px" id="chartNote"></div>
+    </section>
+    <section class="card">
+      <h2>Build &amp; test health</h2>
+      <div class="health" id="health"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Phases &amp; checkpoints</h2>
+    <div style="overflow:auto">
+      <table>
+        <thead><tr><th>#</th><th>Phase</th><th style="width:22%">Progress</th><th class="num">Done</th>
+          <th class="num">Tests</th><th>Checkpoint</th><th>Started</th><th>Finished</th></tr></thead>
+        <tbody id="phases"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>User stories</h2>
+      <table><thead><tr><th>Story</th><th>Priority</th><th style="width:40%">Progress</th><th class="num">Done</th><th class="num">Tests first</th></tr></thead>
+        <tbody id="stories"></tbody></table>
+    </section>
+    <section class="card">
+      <h2>Recent completions <span class="count" id="recentCount"></span></h2>
+      <ul class="list scroll" id="recent"></ul>
+    </section>
+  </div>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Problems <span class="count" id="failCount"></span></h2>
+      <div class="scroll" id="failures"></div>
+    </section>
+    <section class="card">
+      <h2>Files being changed <span class="count" id="fileCount"></span></h2>
+      <div class="scroll"><table><thead><tr><th>File</th><th class="num">Edits</th><th>Task</th><th class="num">When</th></tr></thead>
+        <tbody id="files"></tbody></table></div>
+    </section>
+  </div>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Command history <span class="count" id="cmdCount"></span></h2>
+      <div class="scroll"><table><thead><tr><th>Kind</th><th>Result</th><th>Command</th><th class="num">When</th></tr></thead>
+        <tbody id="cmds"></tbody></table></div>
+    </section>
+    <section class="card">
+      <h2>Activity log
+        <select id="evFilter" style="margin-left:auto;text-transform:none;letter-spacing:0">
+          <option value="">all events</option><option value="task">task changes</option>
+          <option value="cmd">commands</option><option value="edit">edits</option><option value="run">run / stop</option>
+        </select></h2>
+      <ul class="list scroll" id="events"></ul>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>All tasks <span class="count" id="allCount"></span></h2>
+    <div class="filters">
+      <input type="search" id="q" placeholder="Search ID, text or file…">
+      <select id="fStatus"><option value="">any status</option><option value="todo">to do</option><option value="done">done</option><option value="likely">likely in progress</option></select>
+      <select id="fPhase"><option value="">all phases</option></select>
+      <select id="fStory"><option value="">all stories</option></select>
+      <select id="fKind"><option value="">tests + impl</option><option value="test">tests</option><option value="impl">implementation</option><option value="manual">manual</option></select>
+      <label class="muted"><input type="checkbox" id="fMvp"> MVP only</label>
+      <label class="muted"><input type="checkbox" id="fP"> [P] only</label>
+    </div>
+    <div class="scroll-lg"><table>
+      <thead><tr><th></th><th>ID</th><th>Labels</th><th>Task</th><th>File</th><th class="num">Completed</th></tr></thead>
+      <tbody id="all"></tbody></table></div>
+  </section>
+
+  <p class="faint" style="font-size:12px">Data: <span class="mono">.specify/progress/data/status.js</span>, written by
+    <span class="mono">plus-progress</span> each time Claude edits a file, runs a command, or stops. This page re-reads it every 2 s.</p>
+</main>
+
+<script>
+(() => {
+  const POLL_MS = 2000;
+  const QUIET_MIN = 3, STALL_MIN = 10;
+  let data = null, lastGen = null, lastLoadOk = null;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
+  const T = (iso) => iso ? new Date(iso).getTime() : null;
+
+  function ago(iso) {
+    if (!iso) return "—";
+    const s = Math.max(0, (Date.now() - T(iso)) / 1000);
+    if (s < 60) return `${Math.floor(s)}s ago`;
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m ago`;
+    return `${Math.floor(s / 86400)}d ago`;
+  }
+  function dur(ms) {
+    if (ms == null || !isFinite(ms)) return "—";
+    const m = Math.round(ms / 60000);
+    if (m < 1) return "<1m";
+    if (m < 60) return `${m}m`;
+    const h = Math.floor(m / 60);
+    if (h < 48) return `${h}h ${m % 60}m`;
+    return `${Math.floor(h / 24)}d ${h % 24}h`;
+  }
+  const clock = (iso) => iso ? new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "—";
+  const dt = (iso) => iso ? new Date(iso).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "—";
+
+  const STATUS = {
+    pass:    {c: "var(--good)",     i: "✓", l: "Pass"},
+    fail:    {c: "var(--critical)", i: "✕", l: "Fail"},
+    unknown: {c: "var(--warning)",  i: "?", l: "Unclear"},
+    none:    {c: "var(--text-tertiary)", i: "–", l: "Not run yet"},
+  };
+  const st = (k, label) => { const s = STATUS[k] || STATUS.none; return `<span class="st" style="color:${s.c}">${s.i} <span style="color:var(--text-primary)">${esc(label ?? s.l)}</span></span>`; };
+
+  // ------------------------------------------------------------ load
+  function load() {
+    const old = document.getElementById("statusScript");
+    if (old) old.remove();
+    const s = document.createElement("script");
+    s.id = "statusScript";
+    s.src = "data/status.js?t=" + Date.now();
+    s.onload = () => {
+      lastLoadOk = true;
+      const d = window.SPECKIT_STATUS;
+      if (d && d.generated_at !== lastGen) { lastGen = d.generated_at; data = d; render(); }
+      tick();
+    };
+    s.onerror = () => { lastLoadOk = false; tick(); };
+    document.head.appendChild(s);
+  }
+
+  // ------------------------------------------------------------ derived
+  function derive(d) {
+    const tasks = d.tasks || [], byId = Object.fromEntries(tasks.map(t => [t.id, t]));
+    const comp = d.completions || {};
+    const done = tasks.filter(t => t.done);
+    const runs = d.runs || [];
+    const runStart = runs.length ? runs[runs.length - 1].started_at : d.monitor_started_at;
+    const stamped = Object.entries(comp).filter(([, ts]) => ts).map(([id, ts]) => ({id, ts, t: T(ts)}))
+                      .filter(x => byId[x.id]?.done).sort((a, b) => a.t - b.t);
+    const inRun = stamped.filter(x => x.t >= T(runStart));
+    const now = Date.now();
+    let rate = null; // tasks per hour
+    if (inRun.length >= 2) {
+      const span = Math.max(now - T(runStart), inRun[inRun.length - 1].t - T(runStart));
+      rate = inRun.length / Math.max(span / 3.6e6, 1 / 60);
+    }
+    let recentRate = null;
+    const last = stamped.slice(-10);
+    if (last.length >= 3) recentRate = (last.length - 1) / Math.max((last[last.length - 1].t - last[0].t) / 3.6e6, 1 / 60);
+    const useRate = recentRate ?? rate;
+    const mvp = tasks.filter(t => t.mvp), mvpDone = mvp.filter(t => t.done);
+    const remainingAll = tasks.length - done.length, remainingMvp = mvp.length - mvpDone.length;
+    const phases = (d.phases || []).map(p => {
+      const pts = p.tasks.map(id => byId[id]).filter(Boolean);
+      const pd = pts.filter(t => t.done);
+      const tests = pts.filter(t => t.kind === "test");
+      const times = pd.map(t => comp[t.id]).filter(Boolean).map(T).sort((a, b) => a - b);
+      const undoneTests = tests.filter(t => !t.done).length;
+      const tddWarn = undoneTests ? pts.filter(t => t.kind === "impl" && t.done && t.section && !/test/i.test(t.section) && /implementation/i.test(t.section)).length : 0;
+      return {...p, list: pts, done: pd.length, total: pts.length, testsDone: tests.filter(t => t.done).length,
+              testsTotal: tests.length, started: times[0], finished: pd.length === pts.length && times.length ? times[times.length - 1] : null, tddWarn};
+    });
+    const current = phases.find(p => p.done < p.total) || null;
+    const recentFiles = (d.files || []).filter(f => now - T(f.ts) < 20 * 60000).map(f => f.path.toLowerCase());
+    const likely = new Set(tasks.filter(t => !t.done && t.file && recentFiles.some(f => f.endsWith(t.file.toLowerCase()))).map(t => t.id));
+    const nextUp = tasks.filter(t => !t.done).slice(0, 6);
+    let parallel = [];
+    if (current) parallel = current.list.filter(t => !t.done && t.p && t.refs.every(r => !byId[r] || byId[r].done || byId[r].phase > current.num));
+    const fileToTask = {};
+    tasks.forEach(t => { if (t.file) fileToTask[t.file.toLowerCase()] = t.id; });
+    return {tasks, byId, comp, done, runStart, stamped, inRun, rate, recentRate, useRate, mvp, mvpDone,
+            remainingAll, remainingMvp, phases, current, likely, nextUp, parallel, fileToTask};
+  }
+
+  function liveState(d, x) {
+    if (!d) return {c: "var(--text-tertiary)", l: lastLoadOk === false ? "No data file yet" : "Loading", pulse: false};
+    if (x.tasks.length && x.remainingAll === 0) return {c: "var(--good)", l: "✓ All tasks complete", pulse: false};
+    const age = (Date.now() - T(d.generated_at)) / 60000;
+    if (d.activity === "idle") return {c: "var(--warning)", l: `⏸ Idle · Claude is waiting for you (${ago(d.idle_since)})`, pulse: false};
+    if (age > STALL_MIN) return {c: "var(--critical)", l: `⚠ Possibly stalled · no activity for ${dur(age * 60000)}`, pulse: false};
+    if (age > QUIET_MIN) return {c: "var(--serious)", l: `◔ Quiet · last activity ${dur(age * 60000)} ago`, pulse: false};
+    if (!d.runs?.length && !x.stamped.length) return {c: "var(--series-1)", l: "Watching · implement not started", pulse: true};
+    return {c: "var(--good)", l: "Running", pulse: true};
+  }
+
+  // ------------------------------------------------------------ render
+  function tick() {
+    const x = data ? derive(data) : null;
+    const s = liveState(data, x || {tasks: []});
+    $("state").innerHTML = `<span class="dot ${s.pulse ? "pulse" : ""}" style="background:${s.c}"></span>${esc(s.l)}`;
+    $("updated").textContent = data ? `last hook event ${ago(data.generated_at)} · page checked ${new Date().toLocaleTimeString()}` :
+      (lastLoadOk === false ? "data/status.js not found yet" : "—");
+  }
+
+  function render() {
+    const d = data, x = derive(d);
+    $("feature").textContent = `${d.feature.title || "tasks.md"} · ${d.feature.tasks_path}`;
+
+    // banners
+    const b = [];
+    if (d.feature.parse_error) b.push(`<div class="banner">${st("fail", "tasks.md could not be read: " + d.feature.parse_error)}</div>`);
+    if (location.protocol === "file:") {} // works fine over file://
+    $("banners").innerHTML = b.join("");
+
+    // tiles
+    const testsAll = x.tasks.filter(t => t.kind === "test"), implAll = x.tasks.filter(t => t.kind !== "test");
+    const etaMvp = x.useRate ? x.remainingMvp / x.useRate * 3.6e6 : null;
+    const etaAll = x.useRate ? x.remainingAll / x.useRate * 3.6e6 : null;
+    const lastDone = x.stamped[x.stamped.length - 1];
+    const sinceLast = lastDone ? Date.now() - lastDone.t : null;
+    const avg = x.useRate ? 60 / x.useRate : null;
+    const fails = Object.values(d.commands || {}).filter(c => c.status === "fail").length;
+    const tiles = [
+      ["Overall", `${pct(x.done.length, x.tasks.length)}%`, `${x.done.length} / ${x.tasks.length} tasks`],
+      ["MVP scope", `${pct(x.mvpDone.length, x.mvp.length)}%`, `${x.mvpDone.length} / ${x.mvp.length} · ${x.remainingMvp} left`],
+      ["Velocity", x.useRate ? `${x.useRate.toFixed(1)}/h` : "—", avg ? `≈ ${avg < 1 ? "<1" : Math.round(avg)} min per task` : "needs 3 completions"],
+      ["ETA · MVP", x.remainingMvp === 0 ? "done" : dur(etaMvp), etaMvp ? `≈ ${dt(new Date(Date.now() + etaMvp).toISOString())}` : "at current pace"],
+      ["ETA · all tasks", x.remainingAll === 0 ? "done" : dur(etaAll), etaAll ? `≈ ${dt(new Date(Date.now() + etaAll).toISOString())}` : "at current pace"],
+      ["Elapsed this run", dur(Date.now() - T(x.runStart)), `started ${dt(x.runStart)}`],
+      ["Since last task", sinceLast == null ? "—" : dur(sinceLast), lastDone ? `${lastDone.id} at ${clock(lastDone.ts)}` : "none yet"],
+      ["Tests · impl done", `${testsAll.filter(t => t.done).length} · ${implAll.filter(t => t.done).length}`, `of ${testsAll.length} tests · ${implAll.length} impl`],
+      ["Failing checks", String(fails), fails ? Object.values(d.commands).filter(c => c.status === "fail").map(c => c.kind).join(", ") : "none currently red"],
+    ];
+    $("tiles").innerHTML = tiles.map(([k, v, s]) => `<div class="tile"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join("");
+
+    // overall bar
+    $("overallText").textContent = `${x.done.length} of ${x.tasks.length} · ${pct(x.done.length, x.tasks.length)}%`;
+    $("overallBar").style.width = pct(x.done.length, x.tasks.length) + "%";
+    const pre = Object.values(x.comp).filter(v => v === null).length;
+    $("overallSub").innerHTML = [
+      `<span>${x.phases.filter(p => p.done === p.total && p.total).length} / ${x.phases.length} phases complete</span>`,
+      `<span>${x.inRun.length} completed this run</span>`,
+      pre ? `<span>${pre} were already done when monitoring started</span>` : "",
+      `<span>${(d.runs || []).length} implement run(s) seen</span>`,
+    ].join("");
+
+    // now
+    const c = x.current;
+    const likelyList = [...x.likely].map(id => x.byId[id]);
+    $("now").innerHTML = c ? `
+      <div style="font-size:16px;font-weight:600">Phase ${c.num}: ${esc(c.name)}</div>
+      <div class="muted" style="margin:4px 0 8px">${esc(c.goal)}</div>
+      <div class="bar"><i style="width:${pct(c.done, c.total)}%"></i></div>
+      <div class="muted" style="margin-top:4px">${c.done} / ${c.total} tasks · tests ${c.testsDone}/${c.testsTotal}${c.tddWarn ? ` · <span style="color:var(--serious)">⚠ ${c.tddWarn} impl task(s) done before all tests</span>` : ""}</div>
+      <div style="margin-top:10px"><span class="tag">Checkpoint</span><span class="muted">${esc(c.checkpoint || "—")}</span></div>
+      <div style="margin-top:12px;font-weight:600">Likely in progress <span class="faint" style="font-weight:400">(its file was edited in the last 20 min)</span></div>
+      ${likelyList.length ? `<ul class="list">${likelyList.map(t => taskLi(t)).join("")}</ul>` : `<div class="faint">Nothing matched yet — next task is ${x.nextUp[0] ? `<span class="tid">${x.nextUp[0].id}</span>` : "—"}.</div>`}
+    ` : `<div style="font-size:16px;font-weight:600">${st("pass", "Every phase is complete")}</div>`;
+
+    // next
+    $("nextCount").textContent = `${x.remainingAll} remaining`;
+    $("next").innerHTML = x.nextUp.map(t => taskLi(t, true)).join("") || `<li class="faint">Nothing left</li>`;
+    $("parallel").innerHTML = x.parallel.length > 1 ? `<details open><summary>Next parallel batch in Phase ${c.num}: ${x.parallel.length} [P] tasks can run together</summary>
+      <div style="margin-top:6px">${x.parallel.slice(0, 16).map(t => `<span class="tag mono" title="${esc(t.desc)}">${t.id}</span>`).join("")}${x.parallel.length > 16 ? ` <span class="faint">+${x.parallel.length - 16}</span>` : ""}</div></details>` : "";
+
+    renderChart(d, x);
+    renderHealth(d);
+
+    // phases
+    $("phases").innerHTML = x.phases.map(p => {
+      const cp = p.done === p.total ? st("pass", "Reached") : p.done ? st("unknown", "In progress") : st("none", "Not started");
+      return `<tr ${p === c ? 'style="background:var(--series-1-soft)"' : ""}>
+        <td class="num">${p.num}</td>
+        <td>${esc(p.name.replace(/ 🎯 MVP/, ""))} ${p.mvp ? '<span class="tag">MVP</span>' : ""}${p.tddWarn ? ` <span class="tag" style="color:var(--serious)" title="Implementation tasks completed while tests in this phase are still open">⚠ TDD order</span>` : ""}</td>
+        <td><div class="bar"><i style="width:${pct(p.done, p.total)}%"></i></div></td>
+        <td class="num">${p.done}/${p.total}</td>
+        <td class="num">${p.testsDone}/${p.testsTotal}</td>
+        <td title="${esc(p.checkpoint)}">${cp}</td>
+        <td class="muted">${p.started ? dt(new Date(p.started).toISOString()) : "—"}</td>
+        <td class="muted">${p.finished ? dt(new Date(p.finished).toISOString()) : "—"}</td></tr>`;
+    }).join("");
+
+    // stories
+    const stories = {};
+    x.tasks.forEach(t => { if (!t.story) return; (stories[t.story] ||= []).push(t); });
+    const prio = Object.fromEntries((d.phases || []).filter(p => p.story).map(p => [p.story, p.priority]));
+    $("stories").innerHTML = Object.keys(stories).sort((a, b) => +a.slice(2) - +b.slice(2)).map(s => {
+      const ts = stories[s], dn = ts.filter(t => t.done).length, tests = ts.filter(t => t.kind === "test");
+      return `<tr><td><b>${s}</b></td><td>${esc(prio[s] || "")}</td><td><div class="bar"><i style="width:${pct(dn, ts.length)}%"></i></div></td>
+        <td class="num">${dn}/${ts.length}</td><td class="num">${tests.filter(t => t.done).length}/${tests.length}</td></tr>`;
+    }).join("");
+
+    // recent completions
+    const rec = x.stamped.slice().reverse();
+    $("recentCount").textContent = rec.length ? `${rec.length} timestamped` : "";
+    $("recent").innerHTML = rec.slice(0, 60).map((r, i) => {
+      const prev = rec[i + 1];
+      const t = x.byId[r.id];
+      return `<li><span class="faint mono" style="white-space:nowrap">${clock(r.ts)}</span><span class="tid">${r.id}</span>
+        <span class="grow clip" title="${esc(t.desc)}">${esc(t.desc)}</span><span class="faint" title="time since previous completion">${prev ? "+" + dur(r.t - prev.t) : ""}</span></li>`;
+    }).join("") || `<li class="faint">No task has been checked off since monitoring began.</li>`;
+
+    // failures
+    const fl = d.failures || [];
+        const fixed = (f) => { const c = f.kind && (d.commands || {})[f.kind]; return c && c.status === "pass" && T(c.ts) > T(f.ts); };
+    const open = fl.filter(f => !fixed(f)).length;
+    $("failCount").textContent = fl.length ? `${open} open · ${fl.length - open} fixed later` : "";
+    $("failures").innerHTML = fl.length ? fl.map(f => fixed(f)
+      ? `<div style="padding:8px 0;border-bottom:1px solid var(--border);opacity:.6">${st("pass", f.what)} <span class="tag">fixed by a later passing run</span> <span class="faint" style="float:right">${ago(f.ts)}</span></div>`
+      : `<div style="padding:8px 0;border-bottom:1px solid var(--border)">
+        ${st("fail", f.what)} <span class="faint" style="float:right">${ago(f.ts)}</span>${f.detail ? `<pre>${esc(f.detail)}</pre>` : ""}</div>`).join("")
+      : `<div class="faint">${st("pass", "No failed commands or edits recorded")}</div>`;
+
+    // files
+    const files = d.files || [];
+    $("fileCount").textContent = files.length ? `${files.length} recent` : "";
+    $("files").innerHTML = files.map(f => {
+      const tid = Object.entries(x.fileToTask).find(([k]) => f.path.toLowerCase().endsWith(k))?.[1];
+      return `<tr><td class="mono">${esc(f.path)}${f.ok === false ? " " + st("fail", "") : ""}</td><td class="num">${f.count}</td>
+        <td>${tid ? `<span class="tid">${tid}</span>` : '<span class="faint">—</span>'}</td><td class="num faint">${ago(f.ts)}</td></tr>`;
+    }).join("") || `<tr><td colspan="4" class="faint">No file edits yet.</td></tr>`;
+
+    // command history
+    const ch = d.command_history || [];
+    $("cmdCount").textContent = ch.length ? `${ch.length}` : "";
+    $("cmds").innerHTML = ch.map(r => `<tr><td>${esc(r.kind)}</td><td>${st(r.status, r.summary || STATUS[r.status]?.l)}</td>
+      <td class="mono" title="${esc(r.command)}">${esc(r.command.slice(0, 70))}</td><td class="num faint">${ago(r.ts)}</td></tr>`).join("")
+      || `<tr><td colspan="4" class="faint">No test, typecheck, lint or build command run yet.</td></tr>`;
+
+    renderEvents();
+    fillFilterOptions(d);
+    renderAll();
+  }
+
+  function taskLi(t, showPhase) {
+    return `<li><span class="tid">${t.id}</span><span class="grow"><span class="clip" title="${esc(t.desc)}">${esc(t.desc)}</span>
+      <span class="faint mono" style="font-size:11px">${esc(t.file)}</span></span>
+      <span>${t.p ? '<span class="tag">P</span>' : ""}${t.story ? `<span class="tag">${t.story}</span>` : ""}<span class="tag">${t.kind}</span>${showPhase ? `<span class="tag">Ph ${t.phase}</span>` : ""}</span></li>`;
+  }
+
+  function renderHealth(d) {
+    const kinds = [["test", "Unit / contract tests"], ["typecheck", "Typecheck"], ["lint", "Lint"], ["build", "Build"], ["e2e", "E2E (Playwright)"], ["install", "Install"]];
+    $("health").innerHTML = kinds.map(([k, label]) => {
+      const r = (d.commands || {})[k];
+      return `<div class="hcard"><div class="t">${label}</div>
+        <div style="margin:4px 0">${r ? st(r.status) : st("none")}</div>
+        <div class="muted" style="font-size:12px">${r ? esc(r.summary) : ""}</div>
+        <div class="faint" style="font-size:11px">${r ? ago(r.ts) : ""}</div></div>`;
+    }).join("");
+  }
+
+  // ------------------------------------------------------------ chart (single series burn-up)
+  function renderChart(d, x) {
+    const svg = $("chart"), W = svg.clientWidth || 700, H = 230, m = {l: 36, r: 14, t: 12, b: 26};
+    const total = x.tasks.length;
+    const base = Object.values(x.comp).filter(v => v === null).length;
+    const pts = [];
+    const start = Math.min(T(d.monitor_started_at), x.stamped[0]?.t ?? Infinity);
+    pts.push({t: start, n: base, id: null});
+    x.stamped.forEach((s, i) => pts.push({t: s.t, n: base + i + 1, id: s.id}));
+    const end = Math.max(Date.now(), pts[pts.length - 1].t + 60000);
+    const xs = (t) => m.l + (t - start) / Math.max(end - start, 1) * (W - m.l - m.r);
+    const ys = (n) => H - m.b - n / Math.max(total, 1) * (H - m.t - m.b);
+    let path = `M${xs(pts[0].t)},${ys(pts[0].n)}`;
+    for (let i = 1; i < pts.length; i++) path += ` H${xs(pts[i].t)} V${ys(pts[i].n)}`;
+    path += ` H${xs(end)}`;
+    const grid = [0, .25, .5, .75, 1].map(f => {
+      const y = ys(total * f);
+      return `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="var(--border)" stroke-width="1"/>
+              <text x="${m.l - 6}" y="${y + 4}" text-anchor="end">${Math.round(total * f)}</text>`;
+    }).join("");
+    const ticks = [0, .5, 1].map(f => { const t = start + (end - start) * f;
+      return `<text x="${xs(t)}" y="${H - 8}" text-anchor="${f === 0 ? "start" : f === 1 ? "end" : "middle"}">${new Date(t).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"})}</text>`; }).join("");
+    const lastP = pts[pts.length - 1];
+    svg.innerHTML = `${grid}${ticks}
+      <line x1="${m.l}" x2="${W - m.r}" y1="${ys(total)}" y2="${ys(total)}" stroke="var(--ref)" stroke-dasharray="4 4" stroke-width="1.5"/>
+      <text x="${W - m.r}" y="${ys(total) - 5}" text-anchor="end">all ${total} tasks</text>
+      <line x1="${m.l}" x2="${W - m.r}" y1="${ys(x.mvp.length)}" y2="${ys(x.mvp.length)}" stroke="var(--ref)" stroke-dasharray="2 4" stroke-width="1.5"/>
+      <text x="${W - m.r}" y="${ys(x.mvp.length) - 5}" text-anchor="end">MVP scope (${x.mvp.length})</text>
+      <path d="${path}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>
+      <circle cx="${xs(Math.max(lastP.t, end))}" cy="${ys(lastP.n)}" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>
+      <text x="${Math.min(xs(end) - 8, W - m.r - 4)}" y="${ys(lastP.n) + 16}" text-anchor="end" style="fill:var(--text-primary);font-weight:600">${lastP.n} done</text>
+      <line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--text-tertiary)" stroke-width="1" visibility="hidden"/>
+      <rect id="hit" x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent"/>`;
+    $("chartNote").textContent = base ? `Line starts at ${base}: tasks already checked when monitoring began (no timestamp).` : "";
+    const hit = svg.querySelector("#hit"), xh = svg.querySelector("#xh"), tip = $("tip");
+    hit.onmousemove = (ev) => {
+      const r = svg.getBoundingClientRect(), px = ev.clientX - r.left;
+      const t = start + (px - m.l) / (W - m.l - m.r) * (end - start);
+      let p = pts[0]; for (const q of pts) if (q.t <= t) p = q;
+      xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.setAttribute("visibility", "visible");
+      tip.style.display = "block"; tip.style.left = Math.min(px + 12, W - 200) + "px"; tip.style.top = "10px";
+      tip.innerHTML = `<b>${p.n} / ${total}</b> done<br><span class="muted">${new Date(t).toLocaleString()}</span>${p.id ? `<br>last: <span class="tid">${p.id}</span>` : ""}`;
+    };
+    hit.onmouseleave = () => { xh.setAttribute("visibility", "hidden"); tip.style.display = "none"; };
+  }
+
+  // ------------------------------------------------------------ events & task table
+  function renderEvents() {
+    if (!data) return;
+    const f = $("evFilter").value;
+    const ev = (data.events || []).filter(e => !f || e.type.startsWith(f) || (f === "run" && (e.type === "stop" || e.type === "baseline" || e.type === "session_start")));
+    const icon = (t) => t === "task_done" ? st("pass", "") : t === "task_reopened" ? st("unknown", "") : t.startsWith("cmd_fail") || t === "edit_failed" ? st("fail", "")
+      : t === "cmd_pass" ? st("pass", "") : t === "stop" ? "⏸" : t === "run_start" ? "▶" : t === "edit" ? "✎" : "•";
+    $("events").innerHTML = ev.slice(0, 200).map(e => `<li><span class="faint mono" style="white-space:nowrap">${clock(e.ts)}</span><span>${icon(e.type)}</span>
+      <span class="grow clip">${e.id ? `<span class="tid">${e.id}</span> ` : ""}${esc(e.text || e.type)}</span></li>`).join("") || `<li class="faint">No events.</li>`;
+  }
+
+  let filtersFilled = false;
+  function fillFilterOptions(d) {
+    if (filtersFilled) return;
+    filtersFilled = true;
+    $("fPhase").innerHTML += (d.phases || []).map(p => `<option value="${p.num}">Phase ${p.num}: ${esc(p.name.replace(/ \(Priority.*$/, ""))}</option>`).join("");
+    const stories = [...new Set((d.tasks || []).map(t => t.story).filter(Boolean))].sort((a, b) => +a.slice(2) - +b.slice(2));
+    $("fStory").innerHTML += stories.map(s => `<option>${s}</option>`).join("");
+  }
+
+  function renderAll() {
+    if (!data) return;
+    const x = derive(data);
+    const q = $("q").value.trim().toLowerCase(), fs = $("fStatus").value, fp = $("fPhase").value, fst = $("fStory").value, fk = $("fKind").value;
+    const mvp = $("fMvp").checked, onlyP = $("fP").checked;
+    const rows = x.tasks.filter(t =>
+      (!q || (t.id + " " + t.desc + " " + t.file).toLowerCase().includes(q)) &&
+      (!fs || (fs === "done" ? t.done : fs === "todo" ? !t.done : x.likely.has(t.id))) &&
+      (!fp || String(t.phase) === fp) && (!fst || t.story === fst) && (!fk || t.kind === fk) &&
+      (!mvp || t.mvp) && (!onlyP || t.p));
+    $("allCount").textContent = `${rows.length} shown`;
+    $("all").innerHTML = rows.map(t => `<tr class="${t.done ? "done-row" : ""}">
+      <td>${t.done ? st("pass", "") : x.likely.has(t.id) ? '<span class="dot pulse" style="background:var(--series-1)"></span>' : '<span class="faint">○</span>'}</td>
+      <td class="tid">${t.id}</td>
+      <td>${t.p ? '<span class="tag">P</span>' : ""}${t.story ? `<span class="tag">${t.story}</span>` : ""}<span class="tag">${t.kind}</span><span class="tag">Ph ${t.phase}</span></td>
+      <td><span class="clip" title="${esc(t.desc)}">${esc(t.desc)}</span></td>
+      <td class="mono">${esc(t.file)}</td>
+      <td class="num faint">${x.comp[t.id] ? clock(x.comp[t.id]) : t.done ? "before monitoring" : ""}</td></tr>`).join("");
+  }
+
+  ["q", "fStatus", "fPhase", "fStory", "fKind", "fMvp", "fP"].forEach(id => $(id).addEventListener("input", renderAll));
+  $("evFilter").addEventListener("input", renderEvents);
+  $("theme").onclick = () => {
+    const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
+    localStorage.setItem("speckit-theme", document.documentElement.dataset.theme);
+  };
+  const saved = localStorage.getItem("speckit-theme"); if (saved) document.documentElement.dataset.theme = saved;
+  window.addEventListener("resize", () => data && renderChart(data, derive(data)));
+
+  load();
+  setInterval(() => { if ($("auto").checked) load(); else tick(); }, POLL_MS);
+  setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>
