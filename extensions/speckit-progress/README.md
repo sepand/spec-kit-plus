@@ -1,4 +1,6 @@
-# plus-progress
+# speckit-progress
+
+Extension ID: `plus-progress`. Use the ID with `install.py --only` and `specify extension`; type `/speckit-progress` in Claude Code.
 
 Live dashboard for `/speckit-implement`. It works offline and sends nothing off your machine.
 It needs Python and Claude Code. Tested with Python 3.12 and Spec Kit 1.5.1 on Windows.

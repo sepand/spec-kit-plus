@@ -9,14 +9,14 @@ extensions. Spec Kit's own files are never edited, so you can upgrade Spec Kit w
 |---|---|---|
 | [plus-deep-interview](extensions/plus-deep-interview) | Asks questions until every decision is settled; saves answers, glossary and key decisions | Offered after specify |
 | [plus-design-options](extensions/plus-design-options) | Compares two designs, tries out the uncertain part, checks official docs | Offered after plan |
-| [plus-progress](extensions/plus-progress) | Live dashboard at http://localhost:7777: tasks done, pace, test results, failures | By itself before implement, or any time with **`/speckit-progress`** |
+| [speckit-progress](extensions/speckit-progress) | Live dashboard at http://localhost:7777: tasks done, pace, test results, failures | By itself before implement, or any time with **`/speckit-progress`** |
 | [plus-quality-bar](extensions/plus-quality-bar) | Catches silenced checkers, skipped or deleted tests, stubs and failing checks | By itself before, during and after implement |
 | [tdd](vendor/tdd) ([community](https://github.com/d0whc3r/spec-kit-tdd), unmodified) | A failing test before the code | By itself before implement |
 | [plus-app-proof](extensions/plus-app-proof) | Uses the real app and saves evidence for each story | By itself after implement |
 | [plus-deep-review](extensions/plus-deep-review) | Reviews standards, spec, security and side effects; reports only proven findings | By itself after converge finds nothing left |
 
-IDs and folders start with `plus-` because the community catalog already has a different extension called `progress`. The
-command is still short:
+IDs start with `plus-` because the community catalog already has a different extension called `progress`. The dashboard's
+folder is named after its command, but its ID, for `--only` and `specify extension`, is `plus-progress`:
 
 ```text
 /speckit-progress           start the dashboard and print its link
@@ -81,7 +81,7 @@ Checked on **2026-12-21**. "Changes" lists every later edit to that one skill, s
 |  | pstack: [blast-radius](https://github.com/cursor/plugins/tree/main/pstack/skills/blast-radius) | [what I used](https://github.com/cursor/plugins/tree/8b0fbc14f93f77c8f7f882a9c9d0d493a857e922/pstack/skills/blast-radius) | [changes](https://github.com/cursor/plugins/commits/main/pstack/skills/blast-radius) |
 |  | addyosmani: [security-and-hardening](https://github.com/addyosmani/agent-skills/tree/main/skills/security-and-hardening) | [what I used](https://github.com/addyosmani/agent-skills/tree/6d9652ef3c1d10676d2bd61284e66c86cd3c6b41/skills/security-and-hardening) | [changes](https://github.com/addyosmani/agent-skills/commits/main/skills/security-and-hardening) |
 | [tdd](vendor/tdd) | [d0whc3r/spec-kit-tdd](https://github.com/d0whc3r/spec-kit-tdd) | [v2.0.1](https://github.com/d0whc3r/spec-kit-tdd/tree/v2.0.1) | [changes](https://github.com/d0whc3r/spec-kit-tdd/compare/v2.0.1...main), [releases](https://github.com/d0whc3r/spec-kit-tdd/releases) |
-| [plus-progress](extensions/plus-progress) | Original work | | |
+| [speckit-progress](extensions/speckit-progress) | Original work | | |
 
 There are two kinds of update:
 

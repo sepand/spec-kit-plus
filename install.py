@@ -21,8 +21,11 @@ ORDER = ["plus-progress", "plus-quality-bar", "tdd", "plus-app-proof", "plus-dee
          "plus-design-options"]
 
 
+FOLDERS = {"plus-progress": "speckit-progress"}  # named after its command; every other folder is named after its ID
+
+
 def source(name):
-    return os.path.join(HERE, "vendor" if name == "tdd" else "extensions", name)
+    return os.path.join(HERE, "vendor" if name == "tdd" else "extensions", FOLDERS.get(name, name))
 
 
 def registry(project):

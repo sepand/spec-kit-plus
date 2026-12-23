@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 
 sys.dont_write_bytecode = True
-SOURCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extensions", "plus-progress")
+SOURCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extensions", "speckit-progress")
 TASKS = """# Tasks: Demo
 
 ## Phase 1: Setup
