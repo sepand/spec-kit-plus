@@ -7,19 +7,19 @@ Usage: python .specify/extensions/plus-progress/scripts/python/progress.py <comm
   status     one-screen text summary
   link       print the dashboard links
   reset      archive the current history and start a fresh baseline
-  serve      serve the dashboard on http://127.0.0.1:8765
+  serve      serve the dashboard on http://localhost:7777
   ensure     install or repair the Claude Code hooks only
   uninstall  remove the Claude Code hooks (history is kept)
 """
 from __future__ import annotations
 
-import functools
 import http.server
 import json
 import os
 import shutil
 import subprocess
 import sys
+import urllib.request
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,7 +38,8 @@ LAUNCHER = os.path.join(HOME, "launch.py")
 # The hook command holds this machine's Python path, so it belongs in the personal settings file.
 SETTINGS = os.path.join(ROOT, ".claude", "settings.local.json")
 SHARED_SETTINGS = os.path.join(ROOT, ".claude", "settings.json")
-PORT = int(os.environ.get("SPECKIT_PROGRESS_PORT") or 8765)
+PORT = int(os.environ.get("SPECKIT_PROGRESS_PORT") or 7777)  # the same for every checkout, so that it is easy to remember
+URL = f"http://localhost:{PORT}"
 TOOLS = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell"
 EVENTS = {
     "PostToolUse": TOOLS,
@@ -192,8 +193,11 @@ def load_status():
 
 
 def link():
-    print(f"Dashboard: file:///{fwd(PAGE).lstrip('/')}")
-    print(f"(or http://127.0.0.1:{PORT} while the serve command runs)")
+    if served_repository() == repository():
+        print(f"Dashboard: {URL}")
+    else:
+        print(f"Dashboard: file:///{fwd(PAGE).lstrip('/')}")
+        print(f"NOT SERVED: {URL} works only while the serve command runs.")
 
 
 def status():
@@ -224,24 +228,117 @@ def status():
 def reset():
     dest = os.path.join(DATA, "archive", f"reset-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
     moved = False
-    for name in ("state.json", "events.jsonl", "status.js"):
-        src = os.path.join(DATA, name)
-        if os.path.exists(src):
-            os.makedirs(dest, exist_ok=True)
-            os.replace(src, os.path.join(dest, name))
-            moved = True
+    os.makedirs(DATA, exist_ok=True)
+    with hook_module.Lock(os.path.join(DATA, ".lock")) as lock:
+        if not lock.held:
+            sys.exit("ERROR: the history is being written to right now. Nothing was changed; try again in a moment.")
+        for name in ("state.json", "events.jsonl", "status.js", "deferred"):
+            src = os.path.join(DATA, name)
+            if os.path.exists(src):
+                os.makedirs(dest, exist_ok=True)
+                os.replace(src, os.path.join(dest, name))
+                moved = True
     if moved:
         print(f"Archived the previous history to {show(dest)}")
     fire("manual")
     print("Fresh baseline written.")
 
 
+def repository() -> str:
+    """What all checkouts of this project have in common."""
+    return fwd(launch.git_common_dir(ROOT) or os.path.normcase(os.path.realpath(ROOT)))
+
+
+def served_repository():
+    """The repository whose dashboard is on our port, or None if there is no dashboard there."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{PORT}/repository", timeout=1) as r:
+            return json.load(r)["plus-progress"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def checkouts():
+    """This checkout, the main one and every worktree of the repository."""
+    found = [ROOT]
+    common = launch.git_common_dir(ROOT)
+    if common:
+        if os.path.basename(common) == ".git":
+            found.append(os.path.dirname(common))
+        trees = os.path.join(common, "worktrees")
+        for name in os.listdir(trees) if os.path.isdir(trees) else []:
+            try:
+                with open(os.path.join(trees, name, "gitdir"), encoding="utf-8") as f:
+                    found.append(os.path.dirname(os.path.join(trees, name, f.read().strip())))
+            except OSError:
+                pass  # removed just now
+    return found
+
+
+def latest_status():
+    """(checkout, status.js) of the checkout with the latest hook event, or None."""
+    best = None
+    for root in checkouts():
+        path = os.path.join(root, ".specify", "progress", "data", "status.js")
+        try:
+            at = os.path.getmtime(path)
+            if best is None or at > best[0]:
+                with open(path, "rb") as f:
+                    best = (at, root, f.read())
+        except OSError:
+            pass  # no dashboard there, or it is being replaced; the page asks again in 2 seconds
+    return best and best[1:]
+
+
+class Dashboard(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = self.path.partition("?")[0]
+        try:
+            if path in ("/", "/index.html"):
+                with open(WEB, "rb") as f:
+                    self.reply("text/html; charset=utf-8", f.read())
+            elif path == "/repository":
+                self.reply("application/json", json.dumps({"plus-progress": repository()}).encode())
+            elif path == "/data/status.js" and (latest := latest_status()):
+                name = os.path.basename(os.path.realpath(latest[0]))
+                self.reply("text/javascript; charset=utf-8",
+                           latest[1] + f"\nwindow.SPECKIT_CHECKOUT = {json.dumps(name)};\n".encode())
+            else:
+                self.send_error(404)
+        except ConnectionError:
+            pass  # the page was closed
+
+    def reply(self, kind, body):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass  # a line every 2 seconds would fill the session
+
+
+class Server(http.server.ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"  # on Windows it lets two servers share one port
+
+
 def serve():
     ensure()
-    print(f"Serving the dashboard on http://127.0.0.1:{PORT}  (Ctrl+C to stop)", flush=True)
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=HOME)
     try:
-        http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler).serve_forever()
+        server = Server(("127.0.0.1", PORT), Dashboard)
+    except OSError as ex:
+        there = served_repository()
+        if there == repository():
+            print(f"Already running: {URL}")
+            return
+        what = f"the dashboard of {there}" if there else f"another program ({ex})"
+        sys.exit(f"ERROR: port {PORT} is used by {what}. Stop that first, or set SPECKIT_PROGRESS_PORT to another port.")
+    print(f"Serving the dashboard on {URL}  (Ctrl+C to stop)", flush=True)
+    try:
+        server.serve_forever()
     except KeyboardInterrupt:
         pass
 

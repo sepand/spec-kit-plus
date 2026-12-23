@@ -3,10 +3,13 @@ import importlib.util
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 
 sys.dont_write_bytecode = True
 SOURCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extensions", "plus-progress")
@@ -41,6 +44,25 @@ class ProjectCase(unittest.TestCase):
         self.write("specs/001-demo/tasks.md", TASKS)
         self.write(".specify/feature.json", json.dumps({"feature_directory": "specs/001-demo"}))
         self.registry(True)
+        with socket.socket() as s:  # a free port: never the user's own dashboard
+            s.bind(("127.0.0.1", 0))
+            self.env = dict(os.environ, SPECKIT_PROGRESS_PORT=str(s.getsockname()[1]))
+
+    def script(self):
+        return os.path.join(self.ext, "scripts", "python", "progress.py")
+
+    def serve(self):
+        p = subprocess.Popen([sys.executable, self.script(), "serve"], cwd=self.root, env=self.env,
+                             stdout=subprocess.PIPE, encoding="utf-8")
+        self.addCleanup(lambda: (p.kill(), p.wait(), p.stdout.close()))
+        while (line := p.stdout.readline()) and "Serving" not in line:
+            pass
+        self.assertIn("Serving", line)
+        return "http://localhost:" + self.env["SPECKIT_PROGRESS_PORT"]
+
+    def get(self, url):
+        with urllib.request.urlopen(url.replace("localhost", "127.0.0.1"), timeout=10) as r:
+            return r.read().decode("utf-8")
 
     def path(self, rel):
         return os.path.join(self.root, *rel.split("/"))
@@ -58,8 +80,8 @@ class ProjectCase(unittest.TestCase):
         self.write(".specify/extensions/.registry", json.dumps({"extensions": {"plus-progress": {"enabled": enabled}}}))
 
     def cli(self, command, code=0):
-        r = subprocess.run([sys.executable, os.path.join(self.ext, "scripts", "python", "progress.py"), command],
-                           cwd=self.root, capture_output=True, encoding="utf-8")
+        r = subprocess.run([sys.executable, self.script(), command],
+                           cwd=self.root, env=self.env, capture_output=True, encoding="utf-8")
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         return r.stdout
 
@@ -120,6 +142,19 @@ class RecordingTests(ProjectCase):
         self.cli("reset")
         self.assertEqual(self.status()["runs"], [])
         self.assertTrue(os.listdir(self.path(".specify/progress/data/archive"))[0].startswith("reset-"))
+
+
+    def test_an_event_that_finds_the_lock_taken_is_counted_by_the_next_hook(self):
+        self.cli("start")
+        self.write(".specify/progress/data/.lock", "")
+        event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "pytest"},
+                 "tool_response": "5 passed in 0.1s"}
+        self.hook({**event, "tool_use_id": "a"})
+        self.assertEqual(self.status()["tool_counts"], {})
+        os.remove(self.path(".specify/progress/data/.lock"))
+        self.hook({**event, "tool_use_id": "b"})
+        self.assertEqual(self.status()["tool_counts"], {"Bash": 2})
+        self.assertEqual(os.listdir(self.path(".specify/progress/data/deferred")), [])
 
 
 class WorktreeTests(ProjectCase):
@@ -196,6 +231,40 @@ class WorktreeTests(ProjectCase):
         self.write(".specify/progress/launch.py", "# an older launcher")
         self.use(self.tree)
         self.assertIn("main checkout", self.cli("start"))
+
+
+    def test_the_served_page_follows_the_checkout_with_the_latest_activity(self):
+        self.start_both()
+        base = self.serve()
+        main = os.path.basename(self.main)
+        for n, (root, name) in enumerate(((self.tree, "feature one"), (self.main, main), (self.tree, "feature one"))):
+            self.hook({"hook_event_name": "Stop", "session_id": str(n), "cwd": root})
+            s = self.get(base + "/data/status.js?t=1")
+            self.assertIn(f"SPECKIT_CHECKOUT = {json.dumps(name)}".lower(), s.lower())
+        self.use(self.tree)
+        self.assertIn("Already running", self.cli("serve"))
+        self.assertIn(f"Dashboard: {base}", self.cli("link"))
+
+
+class ServeTests(ProjectCase):
+    def test_one_server_per_port_and_nothing_but_the_page(self):
+        self.assertIn("NOT SERVED", self.cli("start"))
+        base = self.serve()
+        self.assertIn("SPECKIT_STATUS", self.get(base + "/"))
+        self.assertIn("Already running", self.cli("serve"))
+        for path in ("/launch.py", "/data/events.jsonl", "/../feature.json"):
+            with self.subTest(path=path), self.assertRaises(urllib.error.HTTPError):
+                self.get(base + path)
+
+    def test_a_port_used_by_another_program_is_reported(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            self.env["SPECKIT_PROGRESS_PORT"] = str(s.getsockname()[1])
+            r = subprocess.run([sys.executable, self.script(), "serve"], cwd=self.root, env=self.env, capture_output=True,
+                               encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("another program", r.stderr)
 
 
 class LifecycleTests(ProjectCase):
@@ -282,6 +351,11 @@ class ClassifyTests(unittest.TestCase):
         }.items():
             with self.subTest(text=text):
                 self.assertEqual(self.hook.summarise("test", text, False, 0), expected)
+
+    def test_a_build_fails_on_an_error_line_not_on_the_word(self):
+        self.assertEqual(self.hook.summarise("build", "0 errors, no error found\nbuilt in 2.1s", False, 0), ("pass", "built"))
+        self.assertEqual(self.hook.summarise("build", "catch (error) {\ndist/sw.js", False, 0)[0], "pass")
+        self.assertEqual(self.hook.summarise("build", "ok\nerror: no such file", False, 0)[0], "fail")
 
 
 if __name__ == "__main__":

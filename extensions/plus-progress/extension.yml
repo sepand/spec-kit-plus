@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: "plus-progress"
   name: "Spec Kit Plus: Progress"
-  version: "1.0.1"
+  version: "1.1.0"
   description: "Live local dashboard for /speckit-implement: tasks done, pace and ETA, test and build results, failures and files changed."
   author: "sepand"
   license: "MIT"
@@ -27,7 +27,8 @@ provides:
       description: "Show implementation progress: tasks done, current phase, test results"
     - name: "speckit.plus-progress.manage"
       file: "commands/manage.md"
-      description: "Manage the progress dashboard: link, reset, serve, ensure or uninstall"
+      description: "Live progress dashboard: start (default), status, link, serve, reset, ensure or uninstall"
+      aliases: ["speckit.progress"]
 
 hooks:
   before_implement:

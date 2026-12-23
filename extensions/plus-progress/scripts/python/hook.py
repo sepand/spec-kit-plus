@@ -130,36 +130,46 @@ def write_atomic(path, text):
 
 
 class Lock:
-    """Tiny cross-process lock: parallel tool calls fire several hooks at once."""
+    """Tiny cross-process lock: parallel tool calls fire several hooks at once. Check `held` before writing."""
 
     def __init__(self, path, wait=3.0, stale=15.0):
-        self.path, self.wait, self.stale, self.fd = path, wait, stale, None
+        self.path, self.wait, self.stale, self.held = path, wait, stale, False
+        self.owner = f"{os.getpid()}-{time.time_ns()}"
 
     def __enter__(self):
         deadline = time.time() + self.wait
         while True:
             try:
-                self.fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(self.fd, str(os.getpid()).encode())
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, self.owner.encode())
+                os.close(fd)
+                self.held = True
                 return self
-            except FileExistsError:
+            except (FileExistsError, PermissionError):  # Windows: PermissionError while the file is being deleted
                 try:
                     if time.time() - os.path.getmtime(self.path) > self.stale:
-                        os.remove(self.path)
+                        os.remove(self.path)  # its hook was stopped before it could let go
                         continue
                 except OSError:
                     pass
                 if time.time() > deadline:
-                    return self  # give up waiting; proceed unlocked rather than lose the event
+                    return self
                 time.sleep(0.05)
 
     def __exit__(self, *exc):
-        if self.fd is not None:
-            os.close(self.fd)
+        if not self.held:
+            return
+        for _ in range(20):
             try:
+                with open(self.path, encoding="utf-8") as f:
+                    if f.read() != self.owner:  # taken over as stale: it is another hook's lock now
+                        return
                 os.remove(self.path)
-            except OSError:
-                pass
+                return
+            except FileNotFoundError:
+                return
+            except OSError:  # Windows: another hook may be looking at it
+                time.sleep(0.02)
 
 
 # ---------------------------------------------------------------------- tasks.md
@@ -344,7 +354,7 @@ def summarise(kind, text, failed_event, code):
         summary = f"{m.group(2)} error(s), {m.group(3)} warning(s)"
     if kind == "build" and re.search(r"built in [\d.]+m?s", t):
         summary = summary or "built"
-    if kind == "build" and re.search(r"\berror\b|Build failed|ERR!", t, re.I) and not summary:
+    if kind == "build" and re.search(r"^\s*error\b|Build failed|ERR!", t, re.I | re.M) and not summary:
         summary = "build reported errors"
         fails = fails or 1
     if re.search(r"npm ERR!|Missing script", t) and not summary:
@@ -414,195 +424,237 @@ def already_recorded(state, payload, ts):
 
 
 def handle(payload):
+    """Record this event, after any that had to wait. If another hook keeps the lock, leave the event for the next one."""
     os.makedirs(OUT, exist_ok=True)
+    ts = now_iso()
+    with Lock(os.path.join(OUT, ".lock")) as lock:
+        if not lock.held:
+            defer(payload, ts)
+            return
+        for path in deferred():
+            event = read_json(path, None)
+            try:
+                if event:
+                    record(event["payload"], event["ts"])
+            except Exception:
+                log_error(f"DEFERRED: {path}")  # one bad event must not hold up the rest
+            try:
+                os.remove(path)
+            except OSError:
+                pass  # still open elsewhere; already_recorded() skips it next time
+        record(payload, ts)
+
+
+def defer(payload, ts):
+    folder = os.path.join(OUT, "deferred")
+    os.makedirs(folder, exist_ok=True)
+    write_atomic(os.path.join(folder, f"{time.time_ns():020d}-{os.getpid()}.json"), json.dumps({"ts": ts, "payload": payload}))
+
+
+def deferred():
+    """Events that found the lock taken, oldest first."""
+    folder = os.path.join(OUT, "deferred")
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    return [os.path.join(folder, n) for n in names if n.endswith(".json")]
+
+
+def record(payload, ts):
+    """Update the state and the dashboard with one event. Only while holding the lock."""
     state_path = os.path.join(OUT, "state.json")
     events_path = os.path.join(OUT, "events.jsonl")
-    ts = now_iso()
     event = payload.get("hook_event_name") or ("manual" if not payload else "unknown")
     tool = payload.get("tool_name") or ""
     tin = payload.get("tool_input") or {}
     if not isinstance(tin, dict):
         tin = {}
 
-    with Lock(os.path.join(OUT, ".lock")):
-        state = read_json(state_path, {})
-        tasks_path = locate_tasks()
-        # A different feature became active (new /speckit-specify, feature.json changed):
-        # archive the old feature's history so task IDs (T001…) never collide.
-        if state.get("tasks_path") and tasks_path and rel(state["tasks_path"]) != rel(tasks_path):
-            archive_feature(state)
-            state = {}
-        new_events = []
-        first_run = not state
-        if already_recorded(state, payload, ts):
-            return
+    state = read_json(state_path, {})
+    tasks_path = locate_tasks()
+    # A different feature became active (new /speckit-specify, feature.json changed):
+    # archive the old feature's history so task IDs (T001…) never collide.
+    if state.get("tasks_path") and tasks_path and rel(state["tasks_path"]) != rel(tasks_path):
+        archive_feature(state)
+        state = {}
+    new_events = []
+    first_run = not state
+    if already_recorded(state, payload, ts):
+        return
 
-        def emit(etype, **kw):
-            e = {"ts": ts, "type": etype}
-            e.update(kw)
-            new_events.append(e)
+    def emit(etype, **kw):
+        e = {"ts": ts, "type": etype}
+        e.update(kw)
+        new_events.append(e)
 
-        state.setdefault("created_at", ts)
-        state.setdefault("completions", {})       # id -> iso | null (null = already done before monitoring)
-        state.setdefault("runs", [])
-        state.setdefault("commands", {})          # kind -> last result
-        state.setdefault("command_history", [])
-        state.setdefault("failures", [])
-        state.setdefault("files", [])
-        state.setdefault("tool_counts", {})
-        state.setdefault("session_ids", [])
+    state.setdefault("created_at", ts)
+    state.setdefault("completions", {})       # id -> iso | null (null = already done before monitoring)
+    state.setdefault("runs", [])
+    state.setdefault("commands", {})          # kind -> last result
+    state.setdefault("command_history", [])
+    state.setdefault("failures", [])
+    state.setdefault("files", [])
+    state.setdefault("tool_counts", {})
+    state.setdefault("session_ids", [])
 
-        sid = payload.get("session_id")
-        if sid and sid not in state["session_ids"]:
-            state["session_ids"] = (state["session_ids"] + [sid])[-10:]
+    sid = payload.get("session_id")
+    if sid and sid not in state["session_ids"]:
+        state["session_ids"] = (state["session_ids"] + [sid])[-10:]
 
-        # ---- run start / stop
-        if event == "UserPromptSubmit":
-            prompt = str(payload.get("prompt") or "")
-            if "speckit-implement" in prompt or "speckit.implement" in prompt:
-                state["runs"].append({"started_at": ts, "prompt": prompt[:200]})
-                state["runs"] = state["runs"][-20:]
-                emit("run_start", text=prompt[:200])
-            state["activity"] = "working"
-        elif event == "SpeckitRunStart":  # sent by progress.py start (before_implement extension hook)
-            last = state["runs"][-1]["started_at"] if state["runs"] else None
-            recent = last and (datetime.fromisoformat(ts) - datetime.fromisoformat(last)).total_seconds() < 300
-            if not recent:
-                state["runs"].append({"started_at": ts, "prompt": "/speckit-implement (extension hook)"})
-                state["runs"] = state["runs"][-20:]
-                emit("run_start", text="/speckit-implement started")
-            state["activity"] = "working"
-        elif event == "Stop":
-            state["activity"] = "idle"
-            state["idle_since"] = ts
-            emit("stop", text="Claude finished its turn (waiting for you)")
-        elif event == "SessionStart":
-            emit("session_start", text=str(payload.get("source") or ""))
-        elif event in ("PostToolUse", "PostToolUseFailure"):
-            state["activity"] = "working"
-            state["tool_counts"][tool] = state["tool_counts"].get(tool, 0) + 1
+    # ---- run start / stop
+    if event == "UserPromptSubmit":
+        prompt = str(payload.get("prompt") or "")
+        if "speckit-implement" in prompt or "speckit.implement" in prompt:
+            state["runs"].append({"started_at": ts, "prompt": prompt[:200]})
+            state["runs"] = state["runs"][-20:]
+            emit("run_start", text=prompt[:200])
+        state["activity"] = "working"
+    elif event == "SpeckitRunStart":  # sent by progress.py start (before_implement extension hook)
+        last = state["runs"][-1]["started_at"] if state["runs"] else None
+        recent = last and (datetime.fromisoformat(ts) - datetime.fromisoformat(last)).total_seconds() < 300
+        if not recent:
+            state["runs"].append({"started_at": ts, "prompt": "/speckit-implement (extension hook)"})
+            state["runs"] = state["runs"][-20:]
+            emit("run_start", text="/speckit-implement started")
+        state["activity"] = "working"
+    elif event == "Stop":
+        state["activity"] = "idle"
+        state["idle_since"] = ts
+        emit("stop", text="Claude finished its turn (waiting for you)")
+    elif event == "SessionStart":
+        emit("session_start", text=str(payload.get("source") or ""))
+    elif event in ("PostToolUse", "PostToolUseFailure"):
+        state["activity"] = "working"
+        state["tool_counts"][tool] = state["tool_counts"].get(tool, 0) + 1
 
-        # ---- file edits
-        if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit") and event.startswith("PostToolUse"):
-            fp = rel(tin.get("file_path") or tin.get("notebook_path") or "")
-            tasks_md = rel(locate_tasks() or "")
-            if fp and not fp.startswith((".specify/progress/", ".specify/extensions/")) and fp != tasks_md:
-                entry = {"ts": ts, "path": fp, "tool": tool, "ok": event == "PostToolUse"}
-                files = [f for f in state["files"] if f["path"] != fp]
-                prev = next((f for f in state["files"] if f["path"] == fp), None)
-                entry["count"] = (prev or {}).get("count", 0) + 1
-                state["files"] = ([entry] + files)[:MAX_FILES]
-                if event == "PostToolUseFailure":
-                    err = response_text(payload.get("tool_response") or payload.get("error"))
-                    state["failures"] = ([{"ts": ts, "what": f"{tool} {fp}", "detail": tail_lines(err, 6)}]
-                                         + state["failures"])[:MAX_FAILURES]
-                    emit("edit_failed", text=f"{tool} failed on {fp}")
-                else:
-                    emit("edit", text=f"{tool} {fp}", path=fp)
-
-        # ---- shell commands
-        if tool in ("Bash", "PowerShell") and event.startswith("PostToolUse"):
-            cmd = str(tin.get("command") or "")
-            kind = classify_command(cmd)
-            resp = payload.get("tool_response")
-            if resp is None:
-                resp = payload.get("error")
-            failed_event = event == "PostToolUseFailure"
-            text = response_text(resp)
-            code = exit_code_of(resp)
-            if kind:
-                status, summary = summarise(kind, text, failed_event, code)
-                rec = {"ts": ts, "kind": kind, "status": status, "summary": summary,
-                       "command": cmd[:300], "tail": tail_lines(text) if status == "fail" else ""}
-                state["commands"][kind] = rec
-                state["command_history"] = ([rec] + state["command_history"])[:MAX_COMMANDS]
-                emit(f"cmd_{status}", text=f"{kind}: {summary}", kind=kind, command=cmd[:160])
-                if status == "fail":
-                    state["failures"] = ([{"ts": ts, "kind": kind, "what": f"{kind}: {cmd[:120]}", "detail": rec["tail"]}]
-                                         + state["failures"])[:MAX_FAILURES]
-            elif failed_event:
-                state["failures"] = ([{"ts": ts, "what": f"{tool}: {cmd[:120]}", "detail": tail_lines(text, 6)}]
+    # ---- file edits
+    if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit") and event.startswith("PostToolUse"):
+        fp = rel(tin.get("file_path") or tin.get("notebook_path") or "")
+        tasks_md = rel(locate_tasks() or "")
+        if fp and not fp.startswith((".specify/progress/", ".specify/extensions/")) and fp != tasks_md:
+            entry = {"ts": ts, "path": fp, "tool": tool, "ok": event == "PostToolUse"}
+            files = [f for f in state["files"] if f["path"] != fp]
+            prev = next((f for f in state["files"] if f["path"] == fp), None)
+            entry["count"] = (prev or {}).get("count", 0) + 1
+            state["files"] = ([entry] + files)[:MAX_FILES]
+            if event == "PostToolUseFailure":
+                err = response_text(payload.get("tool_response") or payload.get("error"))
+                state["failures"] = ([{"ts": ts, "what": f"{tool} {fp}", "detail": tail_lines(err, 6)}]
                                      + state["failures"])[:MAX_FAILURES]
-                emit("cmd_fail", text=f"{tool} command failed: {cmd[:120]}", kind="other")
-
-        # ---- tasks.md diff
-        title, phases, tasks = ("", [], [])
-        parse_error = None
-        if tasks_path and os.path.isfile(tasks_path):
-            try:
-                title, phases, tasks = parse_tasks(tasks_path)
-            except Exception as ex:  # keep last good snapshot
-                parse_error = f"{type(ex).__name__}: {ex}"
-        else:
-            parse_error = f"tasks.md not found ({tasks_path})"
-
-        if tasks:
-            prev_done = set(state.get("done_ids", []))
-            done_now = {t["id"] for t in tasks if t["done"]}
-            if first_run or "done_ids" not in state:
-                for tid in done_now:
-                    state["completions"].setdefault(tid, None)
-                emit("baseline", text=f"Monitoring started: {len(done_now)}/{len(tasks)} already done")
+                emit("edit_failed", text=f"{tool} failed on {fp}")
             else:
-                byid = {t["id"]: t for t in tasks}
-                for tid in sorted(done_now - prev_done):
-                    state["completions"][tid] = ts
-                    emit("task_done", id=tid, text=byid[tid]["desc"][:160])
-                for tid in sorted(prev_done - done_now):
-                    state["completions"].pop(tid, None)
-                    if tid in byid:
-                        emit("task_reopened", id=tid, text=byid[tid]["desc"][:160])
-            state["done_ids"] = sorted(done_now)
-            state["last_tasks_mtime"] = os.path.getmtime(tasks_path)
+                emit("edit", text=f"{tool} {fp}", path=fp)
 
-        # Relative, so moving the project folder does not look like a change of feature.
-        state["tasks_path"] = rel(tasks_path) or state.get("tasks_path")
-        state["last_event"] = {"ts": ts, "event": event, "tool": tool}
-        state["updated_at"] = ts
+    # ---- shell commands
+    if tool in ("Bash", "PowerShell") and event.startswith("PostToolUse"):
+        cmd = str(tin.get("command") or "")
+        kind = classify_command(cmd)
+        resp = payload.get("tool_response")
+        if resp is None:
+            resp = payload.get("error")
+        failed_event = event == "PostToolUseFailure"
+        text = response_text(resp)
+        code = exit_code_of(resp)
+        if kind:
+            status, summary = summarise(kind, text, failed_event, code)
+            rec = {"ts": ts, "kind": kind, "status": status, "summary": summary,
+                   "command": cmd[:300], "tail": tail_lines(text) if status == "fail" else ""}
+            state["commands"][kind] = rec
+            state["command_history"] = ([rec] + state["command_history"])[:MAX_COMMANDS]
+            emit(f"cmd_{status}", text=f"{kind}: {summary}", kind=kind, command=cmd[:160])
+            if status == "fail":
+                state["failures"] = ([{"ts": ts, "kind": kind, "what": f"{kind}: {cmd[:120]}", "detail": rec["tail"]}]
+                                     + state["failures"])[:MAX_FAILURES]
+        elif failed_event:
+            state["failures"] = ([{"ts": ts, "what": f"{tool}: {cmd[:120]}", "detail": tail_lines(text, 6)}]
+                                 + state["failures"])[:MAX_FAILURES]
+            emit("cmd_fail", text=f"{tool} command failed: {cmd[:120]}", kind="other")
 
-        # ---- persist events
-        if new_events:
-            with open(events_path, "a", encoding="utf-8", newline="\n") as f:
-                for e in new_events:
-                    f.write(json.dumps(e, ensure_ascii=False) + "\n")
-        events = []
+    # ---- tasks.md diff
+    title, phases, tasks = ("", [], [])
+    parse_error = None
+    if tasks_path and os.path.isfile(tasks_path):
         try:
-            with open(events_path, "r", encoding="utf-8") as f:
-                lines = f.readlines()
-            if len(lines) > MAX_EVENTS_KEPT:
-                lines = lines[-MAX_EVENTS_KEPT:]
-                write_atomic(events_path, "".join(lines))
-            for ln in lines[-MAX_EVENTS_SHOWN:]:
-                try:
-                    events.append(json.loads(ln))
-                except Exception:
-                    pass
-        except FileNotFoundError:
-            pass
+            title, phases, tasks = parse_tasks(tasks_path)
+        except Exception as ex:  # keep last good snapshot
+            parse_error = f"{type(ex).__name__}: {ex}"
+    else:
+        parse_error = f"tasks.md not found ({tasks_path})"
 
-        write_atomic(state_path, json.dumps(state, indent=1, ensure_ascii=False))
+    if tasks:
+        prev_done = set(state.get("done_ids", []))
+        done_now = {t["id"] for t in tasks if t["done"]}
+        if first_run or "done_ids" not in state:
+            for tid in done_now:
+                state["completions"].setdefault(tid, None)
+            emit("baseline", text=f"Monitoring started: {len(done_now)}/{len(tasks)} already done")
+        else:
+            byid = {t["id"]: t for t in tasks}
+            for tid in sorted(done_now - prev_done):
+                state["completions"][tid] = ts
+                emit("task_done", id=tid, text=byid[tid]["desc"][:160])
+            for tid in sorted(prev_done - done_now):
+                state["completions"].pop(tid, None)
+                if tid in byid:
+                    emit("task_reopened", id=tid, text=byid[tid]["desc"][:160])
+        state["done_ids"] = sorted(done_now)
+        state["last_tasks_mtime"] = os.path.getmtime(tasks_path)
 
-        status = {
-            "schema": 1,
-            "generated_at": ts,
-            "feature": {"title": title, "tasks_path": rel(tasks_path or ""), "parse_error": parse_error},
-            "phases": phases,
-            "tasks": tasks,
-            "completions": state["completions"],
-            "runs": state["runs"],
-            "activity": state.get("activity", "unknown"),
-            "idle_since": state.get("idle_since"),
-            "last_event": state["last_event"],
-            "commands": state["commands"],
-            "command_history": state["command_history"],
-            "failures": state["failures"],
-            "files": state["files"],
-            "tool_counts": state["tool_counts"],
-            "monitor_started_at": state["created_at"],
-            "events": events[::-1],
-        }
-        blob = json.dumps(status, ensure_ascii=False, separators=(",", ":"))
-        write_atomic(os.path.join(OUT, "status.js"), "window.SPECKIT_STATUS = " + blob + ";\n")
+    # Relative, so moving the project folder does not look like a change of feature.
+    state["tasks_path"] = rel(tasks_path) or state.get("tasks_path")
+    state["last_event"] = {"ts": ts, "event": event, "tool": tool}
+    state["updated_at"] = ts
+
+    # ---- persist events
+    if new_events:
+        with open(events_path, "a", encoding="utf-8", newline="\n") as f:
+            for e in new_events:
+                f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    events = []
+    try:
+        with open(events_path, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+        if len(lines) > MAX_EVENTS_KEPT:
+            lines = lines[-MAX_EVENTS_KEPT:]
+            write_atomic(events_path, "".join(lines))
+        for ln in lines[-MAX_EVENTS_SHOWN:]:
+            try:
+                events.append(json.loads(ln))
+            except Exception:
+                pass
+    except FileNotFoundError:
+        pass
+
+    write_atomic(state_path, json.dumps(state, indent=1, ensure_ascii=False))
+
+    status = {
+        "schema": 1,
+        "generated_at": ts,
+        "feature": {"title": title, "tasks_path": rel(tasks_path or ""), "parse_error": parse_error},
+        "phases": phases,
+        "tasks": tasks,
+        "completions": state["completions"],
+        "runs": state["runs"],
+        "activity": state.get("activity", "unknown"),
+        "idle_since": state.get("idle_since"),
+        "last_event": state["last_event"],
+        "commands": state["commands"],
+        "command_history": state["command_history"],
+        "failures": state["failures"],
+        "files": state["files"],
+        "tool_counts": state["tool_counts"],
+        "monitor_started_at": state["created_at"],
+        "events": events[::-1],
+    }
+    blob = json.dumps(status, ensure_ascii=False, separators=(",", ":"))
+    write_atomic(os.path.join(OUT, "status.js"), "window.SPECKIT_STATUS = " + blob + ";\n")
+
+
+def log_error(about):
+    try:
+        os.makedirs(OUT, exist_ok=True)
+        with open(os.path.join(OUT, "hook-errors.log"), "a", encoding="utf-8") as f:
+            f.write(f"--- {now_iso()}\n{traceback.format_exc()}\n{about}\n")
+    except Exception:
+        pass
 
 
 def main():
@@ -617,12 +669,7 @@ def main():
                 f.write(raw.strip()[:20000] + "\n")
         handle(payload)
     except Exception:
-        try:
-            os.makedirs(OUT, exist_ok=True)
-            with open(os.path.join(OUT, "hook-errors.log"), "a", encoding="utf-8") as f:
-                f.write(f"--- {now_iso()}\n{traceback.format_exc()}\nPAYLOAD: {raw[:2000]}\n")
-        except Exception:
-            pass
+        log_error(f"PAYLOAD: {raw[:2000]}")
     sys.exit(0)
 
 

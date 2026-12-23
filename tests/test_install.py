@@ -74,6 +74,7 @@ class CoexistTests(SpecKitCase):
                 text = self.read(".claude", "skills", f"speckit-{name}-{f[:-3]}", "SKILL.md")
                 self.assertNotIn("__SPECKIT", text)
                 self.assertNotIn("{SCRIPT}", text)
+        self.assertIn("progress.py", self.read(".claude", "skills", "speckit-progress", "SKILL.md"))  # the short name
         # A new vanilla version must leave everything in place.
         install.specify(self.root, "integration", "upgrade", "claude", "--force")
         self.assertEqual(self.hooks(), ORDER)

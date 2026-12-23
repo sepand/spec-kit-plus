@@ -225,7 +225,7 @@
 (() => {
   const POLL_MS = 2000;
   const QUIET_MIN = 3, STALL_MIN = 10;
-  let data = null, lastGen = null, lastLoadOk = null;
+  let data = null, lastGen = null, lastCheckout, lastLoadOk = null;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
@@ -269,7 +269,7 @@
     s.onload = () => {
       lastLoadOk = true;
       const d = window.SPECKIT_STATUS;
-      if (d && d.generated_at !== lastGen) { lastGen = d.generated_at; data = d; render(); }
+      if (d && (d.generated_at !== lastGen || window.SPECKIT_CHECKOUT !== lastCheckout)) { lastGen = d.generated_at; lastCheckout = window.SPECKIT_CHECKOUT; data = d; render(); }
       tick();
     };
     s.onerror = () => { lastLoadOk = false; tick(); };
@@ -342,7 +342,7 @@
 
   function render() {
     const d = data, x = derive(d);
-    $("feature").textContent = `${d.feature.title || "tasks.md"} · ${d.feature.tasks_path}`;
+    $("feature").textContent = `${d.feature.title || "tasks.md"} · ${d.feature.tasks_path}` + (lastCheckout ? ` · in ${lastCheckout}` : "");
 
     // banners
     const b = [];
