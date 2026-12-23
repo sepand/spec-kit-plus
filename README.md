@@ -9,13 +9,19 @@ extensions. Spec Kit's own files are never edited, so you can upgrade Spec Kit w
 |---|---|---|
 | [plus-deep-interview](extensions/plus-deep-interview) | Asks questions until every decision is settled; saves answers, glossary and key decisions | Offered after specify |
 | [plus-design-options](extensions/plus-design-options) | Compares two designs, tries out the uncertain part, checks official docs | Offered after plan |
-| [plus-progress](extensions/plus-progress) | Live dashboard: tasks done, pace, test results, failures | By itself before implement; summary offered after |
+| [plus-progress](extensions/plus-progress) | Live dashboard at http://localhost:7777: tasks done, pace, test results, failures | By itself before implement, or any time with **`/speckit-progress`** |
 | [plus-quality-bar](extensions/plus-quality-bar) | Catches silenced checkers, skipped or deleted tests, stubs and failing checks | By itself before, during and after implement |
 | [tdd](vendor/tdd) ([community](https://github.com/d0whc3r/spec-kit-tdd), unmodified) | A failing test before the code | By itself before implement |
 | [plus-app-proof](extensions/plus-app-proof) | Uses the real app and saves evidence for each story | By itself after implement |
 | [plus-deep-review](extensions/plus-deep-review) | Reviews standards, spec, security and side effects; reports only proven findings | By itself after converge finds nothing left |
 
-IDs start with `plus-` because the community catalog already has a different extension called `progress`.
+IDs and folders start with `plus-` because the community catalog already has a different extension called `progress`. The
+command is still short:
+
+```text
+/speckit-progress           start the dashboard and print its link
+/speckit-progress status    short summary; also: link, serve, reset, ensure, uninstall
+```
 
 ## Install or update
 
@@ -35,7 +41,7 @@ check it after an update, because updating rewrites the entries of these extensi
 1. `/speckit-specify`, then `/speckit-plus-deep-interview-run` (instead of `/speckit-clarify`)
 2. `/speckit-plan`, then `/speckit-plus-design-options-run` if the design matters
 3. `/speckit-tasks`, then `/speckit-tdd-plan`
-4. `/speckit-implement`: dashboard, quality bar, tests first, then proof in the real app
+4. `/speckit-implement`: dashboard (http://localhost:7777), quality bar, tests first, then proof in the real app
 5. `/speckit-converge`: when nothing is left, the deep review starts
 
 Once per project: `/speckit-tdd-setup` and `/speckit-plus-quality-bar-setup`.
