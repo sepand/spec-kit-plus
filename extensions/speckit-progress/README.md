@@ -7,12 +7,13 @@ It needs Python and Claude Code. Tested with Python 3.12 and Spec Kit 1.5.1 on W
 
 ## Use
 
-It starts by itself before `/speckit-implement`. Open **http://localhost:7777**; the page refreshes every 2 seconds. The
+It starts by itself before `/speckit-implement` and opens **http://localhost:7777** in your browser; the page refreshes
+every 2 seconds. The server keeps running in the background. Set `SPECKIT_PROGRESS_NO_OPEN=1` to only get the link. The
 port is always the same, and only this computer can open it. While nothing serves it, the printed `file:///` link works too.
 
 | Command | What it does |
 |---|---|
-| `/speckit-progress` | Installs the hooks if needed, marks a new run, serves the page, prints the link |
+| `/speckit-progress` | Installs the hooks if needed, marks a new run, serves and opens the page, prints the link |
 | `/speckit-progress status` | Short text summary |
 | `/speckit-progress <word>` | `link`, `serve`, `reset`, `ensure`, `uninstall` |
 

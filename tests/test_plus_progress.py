@@ -2,7 +2,9 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -46,7 +48,8 @@ class ProjectCase(unittest.TestCase):
         self.registry(True)
         with socket.socket() as s:  # a free port: never the user's own dashboard
             s.bind(("127.0.0.1", 0))
-            self.env = dict(os.environ, SPECKIT_PROGRESS_PORT=str(s.getsockname()[1]))
+            self.env = dict(os.environ, SPECKIT_PROGRESS_PORT=str(s.getsockname()[1]),
+                            SPECKIT_PROGRESS_NO_OPEN="1")  # start_and_open() is the exception
 
     def script(self):
         return os.path.join(self.ext, "scripts", "python", "progress.py")
@@ -59,6 +62,35 @@ class ProjectCase(unittest.TestCase):
             pass
         self.assertIn("Serving", line)
         return "http://localhost:" + self.env["SPECKIT_PROGRESS_PORT"]
+
+    @staticmethod
+    def stop(pid):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass  # it stopped by itself: the port was taken
+
+    def start_and_open(self):
+        """Run start for real, but print what it would open and which server it starts."""
+        code = """if True:
+            import runpy, subprocess, sys, webbrowser
+            webbrowser.open = lambda url: print("OPENED", url)
+            class Popen(subprocess.Popen):
+                def __init__(self, args, *a, **k):
+                    super().__init__(args, *a, **k)
+                    if args[-1] == "serve":
+                        print("SERVER", self.pid, args[1])
+            subprocess.Popen = Popen
+            sys.argv = [sys.argv[1], "start"]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        """
+        env = {k: v for k, v in self.env.items() if k != "SPECKIT_PROGRESS_NO_OPEN"}
+        r = subprocess.run([sys.executable, "-c", code, self.script()], cwd=self.root, env=env,
+                           capture_output=True, encoding="utf-8", timeout=60)
+        for pid in re.findall(r"^SERVER (\d+)", r.stdout, re.M):
+            self.addCleanup(self.stop, int(pid))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
 
     def get(self, url):
         with urllib.request.urlopen(url.replace("localhost", "127.0.0.1"), timeout=10) as r:
@@ -244,6 +276,33 @@ class WorktreeTests(ProjectCase):
         self.use(self.tree)
         self.assertIn("Already running", self.cli("serve"))
         self.assertIn(f"Dashboard: {base}", self.cli("link"))
+
+    def test_the_server_runs_from_the_main_checkout(self):
+        self.use(self.tree)
+        server = re.search(r"^SERVER \d+ (.+)$", self.start_and_open(), re.M).group(1)
+        self.assertTrue(os.path.samefile(server, os.path.join(self.main, os.path.relpath(self.script(), self.tree))))
+
+
+class OpenTests(ProjectCase):
+    def test_start_serves_and_opens_the_page(self):
+        url = "http://localhost:" + self.env["SPECKIT_PROGRESS_PORT"]
+        out = self.start_and_open()
+        self.assertIn(f"OPENED {url}", out)
+        self.assertIn("SERVER", out)
+        self.assertNotIn("NOT SERVED", out)
+        self.assertIn("SPECKIT_STATUS", self.get(url + "/"))  # it outlives the command
+        again = self.start_and_open()
+        self.assertIn(f"OPENED {url}", again)
+        self.assertNotIn("SERVER", again)
+
+    def test_a_port_used_by_another_program_opens_nothing(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            self.env["SPECKIT_PROGRESS_PORT"] = str(s.getsockname()[1])
+            out = self.start_and_open()
+        self.assertNotIn("OPENED", out)
+        self.assertIn("NOT SERVED", out)
 
 
 class ServeTests(ProjectCase):

@@ -3,7 +3,7 @@
 
 Usage: python .specify/extensions/plus-progress/scripts/python/progress.py <command>
 
-  start      install the hooks if needed, mark a new implement run, print the status
+  start      install the hooks if needed, mark a new implement run, serve and open the page, print the status
   status     one-screen text summary
   link       print the dashboard links
   reset      archive the current history and start a fresh baseline
@@ -19,7 +19,9 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
+import webbrowser
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -343,9 +345,42 @@ def serve():
         pass
 
 
+def serve_in_background() -> bool:
+    """Serve the page from a process that outlives this command. True once it answers."""
+    if served_repository() == repository():
+        return True
+    # Prefer the main checkout: a worktree may be deleted while the server still runs.
+    script = os.path.abspath(__file__)
+    common = launch.git_common_dir(ROOT)
+    if common and os.path.basename(common) == ".git":
+        main_script = os.path.join(os.path.dirname(common), os.path.relpath(script, ROOT))
+        script = main_script if os.path.isfile(main_script) else script
+    options = {"start_new_session": True}
+    if os.name == "nt":
+        options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+    try:
+        # Not in ROOT: on Windows a running process locks the folder it was started in.
+        subprocess.Popen([sys.executable, script, "serve"], cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options)
+    except OSError:
+        return False
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if served_repository() == repository():
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def start():
     ensure()
     fire("SpeckitRunStart")
+    # Set SPECKIT_PROGRESS_NO_OPEN to only print the link, for example in tests.
+    if not os.environ.get("SPECKIT_PROGRESS_NO_OPEN") and serve_in_background():
+        try:
+            webbrowser.open(URL)
+        except (OSError, webbrowser.Error):
+            pass  # the link is printed below
     status()
 
 

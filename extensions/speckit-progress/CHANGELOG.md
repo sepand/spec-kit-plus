@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 - 2026-12-27
+
+- `start` now serves the dashboard in the background and opens it in your browser. Before, it only printed a link, and
+  the page stayed closed unless the agent started the server. Set `SPECKIT_PROGRESS_NO_OPEN=1` to only print the link.
+
 ## 1.1.0 - 2026-12-22
 
 - `/speckit-progress` is back as the short name for everything: `start` (default), `status`, `link`, `serve`, `reset`,

@@ -19,7 +19,7 @@ IDs start with `plus-` because the community catalog already has a different ext
 folder is named after its command, but its ID, for `--only` and `specify extension`, is `plus-progress`:
 
 ```text
-/speckit-progress           start the dashboard and print its link
+/speckit-progress           start the dashboard and open it in your browser
 /speckit-progress status    short summary; also: link, serve, reset, ensure, uninstall
 ```
 
