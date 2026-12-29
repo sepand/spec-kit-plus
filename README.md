@@ -12,6 +12,7 @@ extensions. Spec Kit's own files are never edited, so you can upgrade Spec Kit w
 | [speckit-progress](extensions/speckit-progress) | Live dashboard at http://localhost:7777: tasks done, pace, test results, failures | By itself before implement, or any time with **`/speckit-progress`** |
 | [plus-quality-bar](extensions/plus-quality-bar) | Catches silenced checkers, skipped or deleted tests, stubs and failing checks | By itself before, during and after implement |
 | [tdd](vendor/tdd) ([community](https://github.com/d0whc3r/spec-kit-tdd), unmodified) | A failing test before the code | By itself before implement |
+| [plus-mutation-check](extensions/plus-mutation-check) | Makes small faults in the changed JavaScript or TypeScript lines and adds a test for each one the tests miss | By itself after implement |
 | [plus-app-proof](extensions/plus-app-proof) | Uses the real app and saves evidence for each story | By itself after implement |
 | [plus-deep-review](extensions/plus-deep-review) | Reviews standards, spec, security and side effects; reports only proven findings | By itself after converge finds nothing left |
 
@@ -41,17 +42,22 @@ check it after an update, because updating rewrites the entries of these extensi
 1. `/speckit-specify`, then `/speckit-plus-deep-interview-run` (instead of `/speckit-clarify`)
 2. `/speckit-plan`, then `/speckit-plus-design-options-run` if the design matters
 3. `/speckit-tasks`, then `/speckit-tdd-plan`
-4. `/speckit-implement`: dashboard (http://localhost:7777), quality bar, tests first, then proof in the real app
+4. `/speckit-implement`: dashboard (http://localhost:7777), quality bar, tests first, then the mutation check and proof in
+   the real app
 5. `/speckit-converge`: when nothing is left, the deep review starts
 
-Once per project: `/speckit-tdd-setup` and `/speckit-plus-quality-bar-setup`.
+Once per project: `/speckit-tdd-setup` and `/speckit-plus-quality-bar-setup`. For the mutation check, also
+[add StrykerJS](extensions/plus-mutation-check#what-it-needs) to the project.
 
 Good to know:
 
 - **tdd stops `/speckit-implement`** if its setup or the feature's test list is missing. That is how it was designed.
 - **An implement run takes longer and uses more tokens**, because the app is tried out and tests come first. The deep
   review starts four extra agents.
-- The quality bar compares text. It sees a removed assertion, but not one that was made weaker.
+- The quality bar compares text. It sees a removed assertion, but not one that was made weaker. The mutation check looks for
+  those, in JavaScript and TypeScript.
+- **The mutation check needs StrykerJS in the project.** Without it, it says "not measured" and the run goes on. With it,
+  one run can take up to 5 minutes; you can change that limit.
 
 ## When Spec Kit gets a new version
 
@@ -82,6 +88,7 @@ Checked on **2026-12-21**. "Changes" lists every later edit to that one skill, s
 |  | addyosmani: [security-and-hardening](https://github.com/addyosmani/agent-skills/tree/main/skills/security-and-hardening) | [what I used](https://github.com/addyosmani/agent-skills/tree/6d9652ef3c1d10676d2bd61284e66c86cd3c6b41/skills/security-and-hardening) | [changes](https://github.com/addyosmani/agent-skills/commits/main/skills/security-and-hardening) |
 | [tdd](vendor/tdd) | [d0whc3r/spec-kit-tdd](https://github.com/d0whc3r/spec-kit-tdd) | [v2.0.1](https://github.com/d0whc3r/spec-kit-tdd/tree/v2.0.1) | [changes](https://github.com/d0whc3r/spec-kit-tdd/compare/v2.0.1...main), [releases](https://github.com/d0whc3r/spec-kit-tdd/releases) |
 | [speckit-progress](extensions/speckit-progress) | Original work | | |
+| [plus-mutation-check](extensions/plus-mutation-check) | Original work. Uses the project's own [StrykerJS](https://github.com/stryker-mutator/stryker-js) | Tested with 10.3.0 | [releases](https://github.com/stryker-mutator/stryker-js/releases) |
 
 There are two kinds of update:
 

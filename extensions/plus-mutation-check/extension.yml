@@ -1,0 +1,43 @@
+schema_version: "1.0"
+
+extension:
+  id: "plus-mutation-check"
+  name: "Spec Kit Plus: Mutation Check"
+  version: "1.0.0"
+  description: "After implement, makes small faults in the changed JavaScript or TypeScript lines and has a test added for each fault that the tests miss."
+  author: "sepand"
+  license: "MIT"
+  category: "process"
+  effect: "read-write"
+
+requires:
+  # Tested on 1.5.1 only.
+  speckit_version: ">=1.5.1"
+  tools:
+    - name: "python"
+      required: true
+    - name: "git"
+      required: true
+    # StrykerJS comes from the project itself. Without it the check says "not measured".
+    - name: "node"
+      required: false
+
+provides:
+  commands:
+    - name: "speckit.plus-mutation-check.run"
+      file: "commands/run.md"
+      description: "Check that the tests would notice a fault in the lines this feature changed, and add the tests that are missing"
+
+hooks:
+  after_implement:
+    command: "speckit.plus-mutation-check.run"
+    optional: false
+    # Spec Kit runs hooks in the order they were installed, not by priority. install.py keeps this one before
+    # plus-quality-bar, so that the quality bar also checks the tests added here.
+    priority: 2
+    description: "Check that the tests would notice a fault in the changed lines"
+
+tags:
+  - "testing"
+  - "mutation-testing"
+  - "implement"

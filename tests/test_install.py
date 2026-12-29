@@ -16,7 +16,7 @@ import install  # noqa: E402
 
 ORDER = {
     "before_implement": ["plus-progress", "plus-quality-bar", "tdd"],
-    "after_implement": ["plus-progress", "plus-quality-bar", "tdd", "plus-app-proof"],
+    "after_implement": ["plus-progress", "plus-mutation-check", "plus-quality-bar", "tdd", "plus-app-proof"],
     "after_tasks": ["tdd"], "after_converge": ["tdd", "plus-deep-review"],
     "after_specify": ["plus-deep-interview"], "after_plan": ["plus-design-options"],
 }
@@ -87,7 +87,7 @@ class CoexistTests(SpecKitCase):
         self.assertFalse(os.path.exists(os.path.join(self.root, ".claude", "settings.json"))
                          and "quality" in self.read(".claude", "settings.json"))
         self.assertIn("launch.py", self.read(".claude", "settings.local.json"))
-        self.assertEqual(self.hooks()["after_implement"], ["plus-progress", "tdd", "plus-app-proof"])
+        self.assertEqual(self.hooks()["after_implement"], ["plus-progress", "plus-mutation-check", "tdd", "plus-app-proof"])
 
 
 class RefusalTests(unittest.TestCase):
