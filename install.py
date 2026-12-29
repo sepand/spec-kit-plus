@@ -16,9 +16,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The order matters: Spec Kit runs hooks in the order they were installed. quality-bar must remember
-# the starting state before tdd writes code, and must check the code before app-proof uses the app.
-ORDER = ["plus-progress", "plus-quality-bar", "tdd", "plus-app-proof", "plus-deep-review", "plus-deep-interview",
-         "plus-design-options"]
+# the starting state before tdd writes code, and must check the code before app-proof uses the app. mutation-check
+# adds tests after implement, so it comes before quality-bar, which then checks those tests too.
+ORDER = ["plus-progress", "plus-mutation-check", "plus-quality-bar", "tdd", "plus-app-proof", "plus-deep-review",
+         "plus-deep-interview", "plus-design-options"]
 
 
 FOLDERS = {"plus-progress": "speckit-progress"}  # named after its command; every other folder is named after its ID
